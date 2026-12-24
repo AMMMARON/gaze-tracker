@@ -2,6 +2,7 @@
 //   npm run check                                   the page opens and the face tracker starts
 //   npm run check -- clip.mp4                       also reads the clip
 //   npm run check -- clip.mp4 --to 30 --out out.mp4 reads the first 30 seconds and saves the finished video
+//   add --lang ar for the Arabic page and video
 // Needs Node.js 22 or newer. Set CHROME to the browser's path if it is not found.
 import fs from "node:fs";
 import os from "node:os";
@@ -17,6 +18,7 @@ const option = (name) => {
 const from = +(option("from") ?? 0);
 const to = option("to");
 const out = option("out");
+const lang = option("lang") ?? "en";
 const limit = +(option("limit") ?? 600);
 const clip = args[0] && path.resolve(args[0]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -142,6 +144,9 @@ try {
     "Starting the face tracker",
   );
   console.log("OK  the page opens, the face tracker runs on the " + how);
+
+  await run(`__gaze.lang(${JSON.stringify(lang)})`);
+  if ((await run(`return __gaze.state().lang`)) !== lang) throw Error("there is no language " + lang + ". Use en or ar.");
 
   if (clip) {
     const { root } = await send("DOM.getDocument");

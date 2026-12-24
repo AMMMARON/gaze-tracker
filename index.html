@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap"
     />
     <link rel="stylesheet" href="css/style.css" />
   </head>
@@ -28,34 +28,36 @@
         <svg viewBox="0 0 26 26" aria-hidden="true">
           <circle cx="13" cy="13" r="11.5" fill="none" stroke="currentColor" stroke-width="1.6" />
           <circle cx="13" cy="13" r="4.6" fill="var(--in)" /></svg
-        ><span>Gaze tracker</span>
+        ><span data-t>Gaze tracker</span>
       </div>
       <div id="tools">
         <div class="irises" id="irises" role="group" aria-label="Eye colour"></div>
-        <button id="stop">Cancel</button
+        <button id="stop" data-t>Cancel</button
         ><button id="restart">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.6 10a8 8 0 1 1-.4 4.5" /></svg><span>Start over</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.6 10a8 8 0 1 1-.4 4.5" /></svg
+          ><span id="again0">Start over</span>
         </button>
       </div>
     </header>
 
     <section id="hero" class="pupil">
-      <h1>What are you looking at?</h1>
-      <p>Upload an interview and see where every glance lands.</p>
-      <button id="start" class="go">Start</button>
+      <div class="seg lang" id="lang" role="group" aria-label="Language"></div>
+      <h1 data-t>What are you looking at?</h1>
+      <p data-t>Upload an interview and see where every glance lands.</p>
+      <button id="start" class="go" data-t>Start</button>
     </section>
 
     <section id="up" class="pupil" inert>
-      <h2>Upload the video</h2>
-      <p id="upmsg">An interview, or any clip with clear faces. It stays on your device.</p>
-      <input id="file" type="file" accept="video/*" /><label class="go btn" for="file">Choose a file</label>
-      <small>Or drop it anywhere. MP4 and MOV files read fastest.</small>
+      <h2 data-t>Upload the video</h2>
+      <p id="upmsg"></p>
+      <input id="file" type="file" accept="video/*" /><label class="go btn" for="file" data-t>Choose a file</label>
+      <small data-t>Or drop it anywhere. MP4 and MOV files read fastest.</small>
     </section>
 
     <section id="trim" aria-label="How much of the video">
       <div id="trimbox">
         <div class="top">
-          <h2>How much should it read?</h2>
+          <h2 data-t>How much should it read?</h2>
           <p id="whole"></p>
         </div>
         <button id="pvb" aria-label="Play this part">
@@ -71,15 +73,15 @@
           ><button class="grip b" id="gb" role="slider" aria-label="End of the part"></button>
         </div>
         <div id="opts" role="radiogroup" aria-label="How much of the video">
-          <button role="radio" data-m="full"><b>Full video</b><span></span></button
-          ><button role="radio" data-m="first"><b>First 30 seconds</b><span>0:00 to 0:30</span></button
-          ><button role="radio" data-m="part"><b>Choose a part</b><span></span></button>
+          <button role="radio" data-m="full"><b data-t>Full video</b><span></span></button
+          ><button role="radio" data-m="first"><b data-t>First 30 seconds</b><span></span></button
+          ><button role="radio" data-m="part"><b data-t>Choose a part</b><span></span></button>
         </div>
         <div id="cutrow">
-          <label>From <input id="ta" autocomplete="off" aria-label="From, minutes and seconds" /></label
-          ><label>To <input id="tb" autocomplete="off" aria-label="To, minutes and seconds" /></label>
+          <label><span data-t>From</span> <input id="ta" autocomplete="off" aria-label="From, minutes and seconds" /></label
+          ><label><span data-t>To</span> <input id="tb" autocomplete="off" aria-label="To, minutes and seconds" /></label>
           <p id="howlong" role="status"></p>
-          <div><button id="again">Another video</button><button id="goread" class="go">Start reading</button></div>
+          <div><button id="again"></button><button id="goread" class="go" data-t>Start reading</button></div>
         </div>
       </div>
     </section>
@@ -112,49 +114,54 @@
               <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
               <circle cx="16" cy="7" r="2.6" />
               <circle cx="8" cy="17" r="2.6" /></svg
-            ><span>Style</span></button
-          ><button id="full" aria-label="Full screen" title="Full screen (F)">
+            ><span data-t>Style</span></button
+          ><button id="full" aria-label="Full screen" title="Full screen">
             <svg class="out" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg
             ><svg class="in" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg
-            ><span>Full screen</span>
+            ><span id="fullword">Full screen</span>
           </button>
         </div>
         <div id="key">
-          <span style="--c: var(--in)">Looking at a person</span><span style="--c: var(--out)">At the camera</span
-          ><span style="--c: #39413d">Elsewhere</span>
+          <span data-t style="--c: var(--in)">Looking at a person</span><span data-t style="--c: var(--out)">At the camera</span
+          ><span data-t style="--c: #39413d">Elsewhere</span>
         </div>
         <div id="acts">
-          <button id="export" class="go">Make the video</button><button id="other">New video</button>
+          <button id="export" class="go">Make the video</button><button id="other" data-t>New video</button>
           <p id="msg" role="status"></p>
         </div>
       </div>
       <div id="side">
         <div id="whobox">
-          <h2>Follow</h2>
+          <h2 data-t>Follow</h2>
           <div class="who" id="who"></div>
         </div>
         <div>
-          <h2>Line</h2>
+          <h2 data-t>Line</h2>
           <div class="sw" id="lines"></div>
           <div class="seg" id="styles"></div>
           <div class="seg" id="weights"></div>
         </div>
         <div>
-          <h2>Boxes</h2>
+          <h2 data-t>Boxes</h2>
           <div class="seg" id="cards"></div>
         </div>
         <div>
-          <h2>Show</h2>
+          <h2 data-t>Show</h2>
           <div class="tog" id="shows"></div>
         </div>
         <div>
-          <h2>Clip</h2>
-          <div class="pair"><span id="cuttext"></span><button id="recut">Change</button></div>
+          <h2 data-t>Language</h2>
+          <div class="seg lang" id="langs" role="group" aria-label="Language"></div>
         </div>
-        <footer>Direction is estimated from the irises and the turn of the head. The percentages are likelihoods.</footer>
+        <div>
+          <h2 data-t>Clip</h2>
+          <div class="pair"><span id="cuttext"></span><button id="recut" data-t>Change</button></div>
+        </div>
+        <footer data-t>Direction is estimated from the irises and the turn of the head. The percentages are likelihoods.</footer>
       </div>
     </section>
 
+    <script src="js/words.js"></script>
     <script src="js/faces.js"></script>
     <script src="js/clip.js"></script>
     <script src="js/field.js"></script>

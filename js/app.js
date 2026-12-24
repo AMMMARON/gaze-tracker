@@ -13,12 +13,19 @@
   video.playsInline = true;
   video.preload = "auto";
   const D = 180 / Math.PI,
-    FONT = '"Instrument Sans",Arial,sans-serif',
+    FONT = '"Instrument Sans","IBM Plex Sans Arabic",Arial,sans-serif',
     hyp = Math.hypot,
     clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
     mix = (a, b, k) => a + (b - a) * k;
   const fmt = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"),
-    say = (t) => ($("msg").textContent = t);
+    told = new Map(),
+    /* writes a text that can be written again when the language changes. s is the English text, or a function that gives the text */
+    tell = (id, s, ...values) => {
+      const words = typeof s === "function" ? s : () => (s ? tr(s, ...values) : "");
+      told.set(id, words);
+      $(id).textContent = words();
+    },
+    say = (s) => tell("msg", s);
   const RL = [33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7],
     RR = [263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249],
     KEEP = [...RL, ...RR, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477];
@@ -42,6 +49,7 @@
     WEIGHTS = { fine: ["Fine", 0.7], medium: ["Medium", 1], bold: ["Bold", 1.45] },
     SHOW = { eyes: "Eyes box", nums: "Measurements box", trail: "Gaze trail", face: "Face marks" };
   const opt = {
+    lang: /^ar\b/i.test(navigator.language) ? "ar" : "en",
     eye: "hazel",
     line: "#ffffff",
     card: "dark",
@@ -56,12 +64,16 @@
     const o = JSON.parse(localStorage.gazeOpt2 || "{}");
     for (const k in opt) if (typeof o[k] === typeof opt[k]) opt[k] = o[k];
   } catch {}
+  if (!Words.names[opt.lang]) opt.lang = "en";
+  Words.now = opt.lang;
   if (!EYES[opt.eye]) opt.eye = "hazel";
   if (!CARDS[opt.card]) opt.card = "dark";
   if (!STY[opt.style]) opt.style = "thin";
   if (!WEIGHTS[opt.weight]) opt.weight = "medium";
   if (!LINES[opt.line]) opt.line = "#ffffff";
   const set = (k, v) => {
+    /* a video that is being made keeps one look from its first frame to its last */
+    if (phase === "export" && k !== "eye") return;
     opt[k] = v;
     if ((k === "eyes" || k === "nums") && phase === "ready" && plan.length) makePlan();
     try {
@@ -103,7 +115,7 @@
     if (i >= 0) el.children[i]?.focus();
   }
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-  function paint() {
+  function paint(anew) {
     document.documentElement.dataset.eye = opt.eye;
     const E = EYES[opt.eye];
     F("set", { i: rgb(E[1]), o: rgb(E[2]) });
@@ -111,7 +123,7 @@
       $("irises"),
       Object.entries(EYES).map(([k, v]) => {
         const b = btn(
-          v[0],
+          tr(v[0]),
           opt.eye === k,
           () => {
             set("eye", k);
@@ -124,27 +136,38 @@
         b.style.setProperty("--b", v[2]);
         return b;
       }),
+      anew,
     );
     fill(
       $("lines"),
-      Object.entries(LINES).map(([k, v]) => btn(v, opt.line === k, () => set("line", k), k)),
+      Object.entries(LINES).map(([k, v]) => btn(tr(v), opt.line === k, () => set("line", k), k)),
+      anew,
     );
     fill(
       $("cards"),
-      Object.entries(CARDS).map(([k, v]) => btn(v[0], opt.card === k, () => set("card", k))),
+      Object.entries(CARDS).map(([k, v]) => btn(tr(v[0]), opt.card === k, () => set("card", k))),
     );
     fill(
       $("styles"),
-      Object.entries(STY).map(([k, v]) => btn(v, opt.style === k, () => set("style", k))),
+      Object.entries(STY).map(([k, v]) => btn(tr(v), opt.style === k, () => set("style", k))),
     );
     fill(
       $("weights"),
-      Object.entries(WEIGHTS).map(([k, v]) => btn(v[0], opt.weight === k, () => set("weight", k))),
+      Object.entries(WEIGHTS).map(([k, v]) => btn(tr(v[0]), opt.weight === k, () => set("weight", k))),
     );
     fill(
       $("shows"),
-      Object.entries(SHOW).map(([k, v]) => tog(v, opt[k], () => set(k, !opt[k]))),
+      Object.entries(SHOW).map(([k, v]) => tog(tr(v), opt[k], () => set(k, !opt[k]))),
     );
+    for (const id of ["lang", "langs"])
+      fill(
+        $(id),
+        Object.entries(Words.names).map(([k, v]) => {
+          const b = btn(v, opt.lang === k, () => speak(k));
+          b.lang = k;
+          return b;
+        }),
+      );
   }
 
   /* ---------- the iris and the three screens ---------- */
@@ -326,7 +349,7 @@
           a.push(value);
           got += value.length;
           pct = Math.min(99, Math.round((got / Readers.total) * 100));
-          if (phase === "load") status("Loading the tracker", pct);
+          if (phase === "load") status(tr("Loading the tracker"), pct);
         }
         return new Blob(a).arrayBuffer();
       };
@@ -349,7 +372,7 @@
     F("set", { g: p / 100 });
   }
   function oops(t) {
-    $("upmsg").textContent = t;
+    tell("upmsg", t);
     $("upmsg").classList.add("oops");
     view("up");
   }
@@ -1453,11 +1476,16 @@
 
   /* ---------- drawing ---------- */
   const NAME = { CAMERA: "Camera", LEFT: "Left", RIGHT: "Right", DOWN: "Down", UP: "Up" },
-    lab = (l) => (/^\d+$/.test(l) ? "Person " + (l < 26 ? String.fromCharCode(65 + +l) : +l + 1) : NAME[l]);
+    lab = (l) => (/^\d+$/.test(l) ? Words.person(+l) : tr(NAME[l]));
+  const arabic = (s) => /[\u0600-\u06ff]/.test(s),
+    /* Arabic letters are lower than Latin ones of the same size, so they are written a little larger */
+    font = (s, w, z) => (cx.font = w + " " + z * (arabic(s) ? 1.14 : 1) + "px " + FONT);
   function text(s, x, y, z, col, al = "left", w = 500) {
-    cx.font = w + " " + z + "px " + FONT;
+    font(s, w, z);
     cx.fillStyle = col;
     cx.textAlign = al;
+    /* a number keeps its sign and its unit in place whatever the direction of the page */
+    cx.direction = arabic(s) ? "rtl" : "ltr";
     cx.fillText(s, x, y);
   }
   const round = (x, y, w, h, r) => {
@@ -1466,17 +1494,21 @@
   };
   function tag(s, x, y, C, strong) {
     const z = U * 2.1;
-    cx.font = "600 " + z + "px " + FONT;
-    const g = strong ? cx.measureText(strong).width + z * 0.5 : 0,
-      w = cx.measureText(s).width + g + z * 1.3,
+    const wide = (s) => (font(s, 600, z), cx.measureText(s).width),
+      g = strong ? wide(strong) + z * 0.5 : 0,
+      w = wide(s) + g + z * 1.3,
       h = z * 1.75;
     x = clamp(x, U, W - w - U);
     y = clamp(y, U, H - h - U);
     cx.fillStyle = C[1];
     round(x, y, w, h, z * 0.4);
     cx.fill();
-    text(s, x + z * 0.65, y + h * 0.67, z, C[2], "left", 600);
-    if (strong) text(strong, x + w - z * 0.65, y + h * 0.67, z, C[3], "right", 500);
+    /* in Arabic the name is on the right */
+    const ar = Words.now === "ar",
+      l = x + z * 0.65,
+      r = x + w - z * 0.65;
+    text(s, ar ? r : l, y + h * 0.67, z, C[2], ar ? "right" : "left", 600);
+    if (strong) text(strong, ar ? l : r, y + h * 0.67, z, C[3], ar ? "left" : "right", 500);
   }
   /* four corner marks instead of a full frame */
   function corners(b, col, k = 1) {
@@ -1537,7 +1569,7 @@
       for (const o of sc)
         if (o !== me) {
           corners(o.box, "rgba(255,255,255,.55)");
-          tag(lab(o.t.who.n), o.box[0], o.box[1] - U * 5, C, o.on ? "speaking" : "");
+          tag(lab(o.t.who.n), o.box[0], o.box[1] - U * 5, C, o.on ? tr("speaking") : "");
         }
     if (!me) {
       lastE = null;
@@ -1648,7 +1680,7 @@
       cx.fill();
       const word = lab(q.top),
         pc = Math.round(q.sp[q.top] * 100) + "%";
-      cx.font = "600 " + U * 2.1 + "px " + FONT;
+      font(word, 600, U * 2.1);
       const ww = cx.measureText(word + pc).width + U * 4,
         Z = (opt.eyes || opt.nums) && place(q.sc.length + 3),
         left = e[0] < m[0] - r,
@@ -1741,7 +1773,7 @@
       cx.lineWidth = U * 0.12;
       round(x, ey, w, eh, rad);
       cx.stroke();
-      if (me.shut) tag("Blink", x + U, ey + U, C);
+      if (me.shut) tag(tr("Blink"), x + U, ey + U, C);
     }
     if (!opt.nums) return;
     cx.fillStyle = C[1];
@@ -1749,21 +1781,26 @@
     cx.fill();
     const g = me.g,
       deg = (v) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(0) + "°",
-      x2 = x + w - pad;
+      x2 = x + w - pad,
+      /* in Arabic the box is read from the right: every place in it is mirrored, the dial itself is not */
+      ar = Words.now === "ar",
+      at0 = (v) => (ar ? 2 * x + w - v : v),
+      near = ar ? "right" : "left",
+      end = ar ? "left" : "right";
     let y = ny + pad + z * 0.78;
     for (const [l, v] of [
       ["Yaw", deg(Math.atan2(g[0], g[2]) * D)],
       ["Pitch", deg(Math.asin(clamp(g[1], -1, 1)) * D)],
-      ["Speed", Math.round(q.speed) + "°/s"],
-      ["Held", q.hold.toFixed(1) + " s"],
+      ["Speed", tr("{0}°/s", Math.round(q.speed))],
+      ["Held", tr("{0} s", q.hold.toFixed(1))],
     ]) {
-      text(l, x + pad, y, z, C[3]);
-      text(v, x + w * 0.52, y, z, C[2], "right", 600);
+      text(tr(l), at0(x + pad), y, z, C[3], near);
+      text(v, at0(x + w * 0.52), y, z, C[2], end, 600);
       y += ln;
     }
     /* where the eyes point, on a dial: centre is straight at the camera */
     const r = ln * 1.82,
-      ox = x2 - r,
+      ox = at0(x2 - r),
       oy = ny + pad + ln * 1.82,
       pt = (v) => [ox + clamp(v[0] * 1.35, -0.94, 0.94) * r, oy - clamp(v[1] * 1.35, -0.94, 0.94) * r];
     cx.strokeStyle = C[4];
@@ -1808,17 +1845,19 @@
       const on = l === q.top,
         bx = x + w * 0.4,
         bw = x2 - bx - z * 2.9,
-        bh = z * 0.24;
-      text(lab(l), x + pad, y, z, on ? C[2] : C[3], "left", on ? 600 : 500);
+        bh = z * 0.24,
+        long = Math.max(bh, bw * q.sp[l]),
+        b0 = ar ? at0(bx + bw) : bx;
+      text(lab(l), at0(x + pad), y, z, on ? C[2] : C[3], near, on ? 600 : 500);
       cx.fillStyle = C[4];
-      round(bx, y - z * 0.46, bw, bh, bh / 2);
+      round(b0, y - z * 0.46, bw, bh, bh / 2);
       cx.fill();
       cx.globalAlpha = on ? 1 : 0.55;
       cx.fillStyle = ink;
-      round(bx, y - z * 0.46, Math.max(bh, bw * q.sp[l]), bh, bh / 2);
+      round(ar ? b0 + bw - long : b0, y - z * 0.46, long, bh, bh / 2);
       cx.fill();
       cx.globalAlpha = 1;
-      text(Math.round(q.sp[l] * 100) + "%", x2, y, z, on ? C[2] : C[3], "right", on ? 600 : 500);
+      text(Math.round(q.sp[l] * 100) + "%", at0(x2), y, z, on ? C[2] : C[3], end, on ? 600 : 500);
       y += ln;
     }
   }
@@ -1877,7 +1916,7 @@
     $("line").setAttribute("aria-valuenow", Math.round(k * 100));
     $("time").textContent = fmt(t - begin) + " / " + fmt(endAt - begin);
     if (phase === "export") {
-      $("export").textContent = "Making it " + Math.round(k * 100) + "%";
+      tell("export", "Making it {0}%", Math.round(k * 100));
       $("export").style.setProperty("--k", k * 100 + "%");
     }
   }
@@ -1924,7 +1963,7 @@
   }
   function icon() {
     $("play").innerHTML = video.paused ? PLAY : PAUSE;
-    $("play").setAttribute("aria-label", video.paused ? "Play" : "Pause");
+    $("play").setAttribute("aria-label", tr(video.paused ? "Play" : "Pause"));
   }
   video.onplay = video.onpause = icon;
   let frames = 0;
@@ -2044,16 +2083,15 @@
       }
     }
     const k = clamp((x.t - begin) / (endAt - begin), 0, 1);
-    let l = n ? n + (n > 1 ? " faces" : " face") : "Looking for a face";
+    let side = "";
     if (me) {
       const g = me.dir,
         m = Math.min(innerHeight, innerWidth) * 0.16;
       lean(g[0] * m, -g[1] * m);
       if (ang) F("log", Math.floor(k * 95), Math.min(1, angle(g, ang) / 14));
       ang = g;
-      l +=
-        ", looking " +
-        (Math.abs(g[0]) < 0.2 && Math.abs(g[1]) < 0.22
+      side =
+        Math.abs(g[0]) < 0.2 && Math.abs(g[1]) < 0.22
           ? "ahead"
           : Math.abs(g[0]) > Math.abs(g[1])
             ? g[0] < 0
@@ -2061,13 +2099,17 @@
               : "right"
             : g[1] < 0
               ? "down"
-              : "up");
+              : "up";
     }
     if (n > seen) burst(0.7);
     seen = n;
     if (x.cut) burst(0.45);
     trace(k, me && me.dir, x.cut);
-    status(l, k * 100, eta > 1.5 ? "About " + Math.ceil(eta) + " s left" : "Almost done");
+    status(
+      n ? Words.faces(n, side) : tr("Looking for a face"),
+      k * 100,
+      eta > 1.5 ? tr("About {0} s left", Math.ceil(eta)) : tr("Almost done"),
+    );
   }
   /* the gaze as two fine curves, side to side and up and down, drawn while it is read */
   function trace(k, g, cut) {
@@ -2388,14 +2430,14 @@
     phase = "load";
     lock(true);
     blob = null;
-    $("export").textContent = "Make the video";
+    tell("export", "Make the video");
     ang = null;
     wave = null;
     seen = 0;
     say("");
     begin = a;
     endAt = z;
-    $("cuttext").textContent = Trim.text();
+    tell("cuttext", Trim.text);
     F("log", -1);
     try {
       await seek(begin);
@@ -2405,7 +2447,7 @@
         await morph("scan");
         if (id !== job) return;
       } else view("scan");
-      status(ready ? "Reading the eyes" : "Loading the tracker", ready ? 0 : pct);
+      status(tr(ready ? "Reading the eyes" : "Loading the tracker"), ready ? 0 : pct);
       burst(1.2);
       if (Chip.broke && Chip.broke !== "told") {
         Chip.broke = "told";
@@ -2432,7 +2474,7 @@
       if (id !== job) return;
       clear();
       phase = "sum";
-      status("Drawing the lines", 100);
+      status(tr("Drawing the lines"), 100);
       burst(1.6);
       await new Promise((r) => setTimeout(r, still ? 0 : 40));
       PT = clip ? FT : Array.from({ length: Math.max(1, Math.floor(all * 30)) }, (_, i) => begin + i / 30);
@@ -2605,7 +2647,7 @@
     lock(true);
     frames = 0;
     fx = null;
-    $("export").textContent = "Preparing";
+    tell("export", "Preparing");
     say("Drawing every frame.");
     video.pause();
     cancel();
@@ -2696,7 +2738,7 @@
     blob = new Blob([target.buffer], { type: "video/mp4" });
     phase = "ready";
     lock(false);
-    $("export").textContent = "Save video";
+    tell("export", "Save video");
     say("Your video is ready.");
     await go(begin);
     save();
@@ -2733,14 +2775,14 @@
         blob = new Blob(parts, { type: type.split(";")[0] });
         phase = "ready";
         lock(false);
-        $("export").textContent = "Save video";
+        tell("export", "Save video");
         say("Your video is ready.");
         save();
       };
       phase = "export";
       lock(true);
       $("other").disabled = $("restart").disabled = true;
-      $("export").textContent = "Making it 0%";
+      tell("export", "Making it {0}%", 0);
       say("Keep this page in view while it records.");
       frames = 0;
       lastT = begin;
@@ -2752,7 +2794,7 @@
       console.error(e);
       phase = "ready";
       lock(false);
-      $("export").textContent = "Make the video";
+      tell("export", "Make the video");
       say("Recording failed. Try again.");
     }
   }
@@ -2760,7 +2802,7 @@
   const stale = () => {
     if (blob && phase === "ready") {
       blob = null;
-      $("export").textContent = "Make the video";
+      tell("export", "Make the video");
     }
   };
   $("side").addEventListener("click", (e) => {
@@ -2802,8 +2844,9 @@
       s = Math.max(1, Math.round(s));
       const m = Math.floor(s / 60),
         r = s % 60;
-      return ((m ? m + " min " : "") + (r || !m ? r + " s" : "")).trim();
+      return ((m ? tr("{0} min", m) + " " : "") + (r || !m ? tr("{0} s", r) : "")).trim();
     };
+    const span = () => tr("{0} to {1}", fmt(T.a), fmt(T.b));
     const mark = (t) => {
         head = t;
         $("head").style.left = clamp(t / all(), 0, 1) * 100 + "%";
@@ -2837,7 +2880,7 @@
         b.setAttribute("aria-checked", on);
         b.tabIndex = on ? 0 : -1;
       }
-      $("opts").children[2].lastChild.textContent = T.mode === "part" ? fmt(T.a) + " to " + fmt(T.b) : "Drag the two ends";
+      $("opts").children[2].lastChild.textContent = T.mode === "part" ? span() : tr("Drag the two ends");
       if (document.activeElement !== $("ta")) $("ta").value = fmt(T.a);
       if (document.activeElement !== $("tb")) $("tb").value = fmt(T.b);
       for (const [e, v, lo, hi] of [
@@ -2850,9 +2893,8 @@
         $(e).setAttribute("aria-valuetext", fmt(v));
       }
       $("howlong").textContent =
-        words(n) +
-        " selected" +
-        (T.rate ? ", about " + words(n * T.rate + 1) + " to read" : n > 300 ? ". Long parts take a while to read." : "");
+        tr("{0} selected", words(n)) +
+        (T.rate ? tr(", about {0} to read", words(n * T.rate + 1)) : n > 300 ? tr(". Long parts take a while to read.") : "");
     }
     function put(a, b) {
       const d = all(),
@@ -2977,7 +3019,8 @@
     }
     for (const b of $("opts").children) b.onclick = () => choose(b.dataset.m);
     $("opts").onkeydown = (e) => {
-      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      const side = Words.now === "ar" ? -1 : 1,
+        d = { ArrowRight: side, ArrowDown: 1, ArrowLeft: -side, ArrowUp: -1 }[e.key];
       if (!d) return;
       e.preventDefault();
       const L = [...$("opts").children].filter((b) => !b.hidden),
@@ -2989,7 +3032,7 @@
       $("pvb")
         .querySelector("path")
         .setAttribute("d", playing ? STOP : PLAY);
-      $("pvb").setAttribute("aria-label", playing ? "Pause" : "Play this part");
+      $("pvb").setAttribute("aria-label", tr(playing ? "Pause" : "Play this part"));
     };
     function halt() {
       if (!playing) return;
@@ -3098,8 +3141,8 @@
       }
       $("opts").children[0].lastChild.textContent = fmt(all());
       $("opts").children[1].hidden = all() <= 31;
-      $("whole").textContent = "Your video is " + fmt(all()) + " long";
-      $("again").textContent = back ? "Back" : "Another video";
+      tell("whole", "Your video is {0} long", fmt(all()));
+      tell("again", back ? "Back" : "Another video");
       ui();
       paint();
       mark(T.a);
@@ -3142,7 +3185,12 @@
         localStorage.gazeRate = s.toFixed(3);
       } catch {}
     };
-    T.text = () => (T.mode === "full" ? "Full video, " + fmt(all()) : fmt(T.a) + " to " + fmt(T.b));
+    T.text = () => (T.mode === "full" ? tr("Full video, {0}", fmt(all())) : span());
+    T.words = () => {
+      $("opts").children[1].lastChild.textContent = tr("{0} to {1}", "0:00", "0:30");
+      if (phase === "trim") ui();
+      icon();
+    };
     addEventListener(
       "scroll",
       () => {
@@ -3162,6 +3210,7 @@
   })();
   $("play").onclick = () => toggle().catch(console.error);
   $("export").onclick = exportIt;
+  const UPLOAD = "An interview, or any clip with clear faces. It stays on your device.";
   const leave = (v) => {
     ++job;
     video.pause();
@@ -3171,7 +3220,7 @@
     Judge.drop();
     $("file").value = "";
     phase = "empty";
-    $("upmsg").textContent = "An interview, or any clip with clear faces. It stays on your device.";
+    tell("upmsg", UPLOAD);
     $("upmsg").classList.remove("oops");
     scrollTo(0, 0);
     morph(v);
@@ -3184,12 +3233,12 @@
     clearTimeout(sure);
     sure = 0;
     $("restart").classList.remove("sure");
-    $("restart").lastChild.textContent = "Start over";
+    tell("again0", "Start over");
   };
   $("restart").onclick = () => {
     if (body.dataset.view === "edit" && !sure) {
       $("restart").classList.add("sure");
-      $("restart").lastChild.textContent = "Sure?";
+      tell("again0", "Sure?");
       sure = setTimeout(calmDown, 3500);
       return;
     }
@@ -3240,7 +3289,7 @@
       k = clamp((e.clientX - r.left) / r.width, 0, 1),
       t = begin + k * (endAt - begin),
       q = plan[idx(t)];
-    $("tip").textContent = fmt(t - begin) + "  " + (q ? lab(q.top) : "No face");
+    $("tip").textContent = fmt(t - begin) + "  " + (q ? lab(q.top) : tr("No face"));
     $("tip").style.left = clamp(k * r.width, 46, r.width - 46) + "px";
     if (e.buttons) drag(e);
   };
@@ -3283,10 +3332,11 @@
       }
     });
   size();
-  paint();
-  icon();
   setTimeout(() => burst(1.1), 500);
-  document.fonts.load('600 20px "Instrument Sans"').catch(() => {});
+  for (const w of [500, 600]) {
+    document.fonts.load(w + ' 20px "Instrument Sans"').catch(() => {});
+    document.fonts.load(w + ' 20px "IBM Plex Sans Arabic"', "شخص").then(redraw, () => {});
+  }
   /* ---- the picture over the whole screen. Where the page may not take the screen it fills its own window instead.
    The controls never lie on the picture (the two boxes sit in its lower corner): it makes room for them, and takes it back when they go ---- */
   const Full = (() => {
@@ -3308,7 +3358,7 @@
         k = Math.min(1, rw / pw, rh / ph);
       /* stays in the middle of the screen while there is room for that */
       const y = Math.min(0, rh - (h + ph * k) / 2),
-        x = (rw - w) / 2;
+        x = ((rw - w) / 2) * (Words.now === "ar" ? -1 : 1);
       cv.style.setProperty("--sq", k.toFixed(4));
       cv.style.setProperty("--tx", x.toFixed(1) + "px");
       cv.style.setProperty("--ty", y.toFixed(1) + "px");
@@ -3344,16 +3394,19 @@
       X.fit();
       X.wake();
     };
+    X.words = () => {
+      const s = tr(X.on ? "Exit full screen" : "Full screen");
+      $("full").setAttribute("aria-label", s);
+      $("full").title = s + " (F)";
+      tell("fullword", X.on ? "Exit" : "Full screen");
+    };
     const put = (v) => {
       X.on = v;
       body.classList.toggle("wide", v);
       body.classList.remove("idle");
       clearTimeout(timer);
       X.tune(false);
-      const s = v ? "Exit full screen" : "Full screen";
-      $("full").setAttribute("aria-label", s);
-      $("full").title = s + " (F)";
-      $("full").querySelector("span").textContent = v ? "Exit" : "Full screen";
+      X.words();
       if (v) {
         scrollTo(0, 0);
         X.fit();
@@ -3406,6 +3459,56 @@
     });
     return X;
   })();
+  /* ---------- the language of the page and of the video ---------- */
+  const fixed = [];
+  for (const e of document.querySelectorAll("[data-t]")) {
+    const s = e.textContent.trim().replace(/\s+/g, " ");
+    fixed.push(() => (e.textContent = tr(s)));
+  }
+  for (const n of ["aria-label", "title"])
+    for (const e of document.querySelectorAll("body [" + n + "]")) {
+      const s = e.getAttribute(n);
+      fixed.push(() => e.setAttribute(n, tr(s)));
+    }
+  function speak(k) {
+    if (phase === "export") return;
+    const turned = Words.now !== k;
+    Words.now = k;
+    if (turned) set("lang", k);
+    const root = document.documentElement;
+    root.lang = k;
+    root.dir = k === "ar" ? "rtl" : "ltr";
+    document.title = tr("Gaze tracker");
+    for (const f of fixed) f();
+    for (const [id, words] of told) $(id).textContent = words();
+    paint(true);
+    icon();
+    Trim.words();
+    Full.words();
+    if (people.length) chips(true);
+    if (!turned) return;
+    stale();
+    redraw();
+    aim();
+    if (plan.length) strip();
+    if (body.dataset.view !== "hero") return;
+    burst(1);
+    if (!still)
+      document.querySelectorAll("#hero > :not(.lang)").forEach((e, i) =>
+        e.animate(
+          [
+            { opacity: 0, filter: "blur(9px)", translate: "0 " + R * 0.05 + "px" },
+            { opacity: 1, filter: "blur(0)", translate: "0 0" },
+          ],
+          { duration: 620, delay: i * 70, easing: "cubic-bezier(.2,.75,.2,1)", fill: "backwards" },
+        ),
+      );
+  }
+  tell("upmsg", UPLOAD);
+  tell("again0", "Start over");
+  tell("export", "Make the video");
+  speak(opt.lang);
+  document.documentElement.dataset.ready = "";
   /* for tools/check.mjs and for the browser console */
   window.__gaze = {
     open: (f) => open(f, true),
@@ -3415,8 +3518,10 @@
       Trim.b = Math.min(video.duration, b);
       Trim.mode = "part";
     },
+    lang: speak,
     go,
     state: () => ({
+      lang: Words.now,
       view: body.dataset.view,
       phase,
       sel,

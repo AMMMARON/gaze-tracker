@@ -2,9 +2,11 @@
 
 [العربية](README.ar.md)
 
-![The opening screen: a large iris made of fine moving fibres, with the question "What are you looking at?"](docs/cover.jpg)
+![The opening screen: a large iris made of fine moving fibres, with the question "What are you looking at?" and a choice of English or Arabic](docs/cover.jpg)
 
 Upload an interview clip and see where everyone is looking. The page finds each face, follows it across camera cuts, estimates the direction of the eyes, and draws a line from the eyes to what the person is looking at. Then it saves the result as a video.
+
+The page and the finished video are in English or Arabic. You choose on the first screen.
 
 Everything runs in the browser on your own computer. There is no account and no API key, and the video is never uploaded: a rule in `index.html` lets the page talk to its own address only. That rule also blocks the usage statistics the MediaPipe library would otherwise send to Google.
 
@@ -34,9 +36,9 @@ An ordinary chat window cannot start programs on your computer. There, ask it to
 
 ## Use it
 
-1. Press **Start** and choose a video. MP4 and MOV files read fastest.
+1. Choose **English** or **العربية**, press **Start** and choose a video. MP4 and MOV files read fastest.
 2. Choose how much to read: the full video, the first 30 seconds, or a part.
-3. Pick the person to follow. Change the line, the boxes and the colours while it plays.
+3. Pick the person to follow. Change the line, the boxes, the colours and the language while it plays. Nothing has to be read again.
 4. Press **Full screen** (or F) to see it large. The style choices stay within reach there.
 5. Press **Make the video**. The finished file goes to your downloads.
 
@@ -70,9 +72,10 @@ Reading starts as soon as the file is open, while you are still choosing how muc
 ```sh
 npm run check
 npm run check -- clip.mp4 --to 30 --out result.mp4
+npm run check -- clip.mp4 --to 30 --lang ar --out result.mp4
 ```
 
-The first command opens the page in a hidden browser and starts the face tracker. The second also reads the first 30 seconds of a clip and saves the finished video. The check needs Node.js 22 or newer.
+The first command opens the page in a hidden browser and starts the face tracker. The second also reads the first 30 seconds of a clip and saves the finished video. The third does the same in Arabic. The check needs Node.js 22 or newer.
 
 ## Limits
 

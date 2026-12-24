@@ -19,11 +19,12 @@ This is a web page that shows where people in a video are looking. It is plain H
 npm run check                                        # the page opens and the face tracker starts
 npm run check -- path/to/clip.mp4                    # also reads the whole clip
 npm run check -- clip.mp4 --from 5 --to 20 --out result.mp4   # reads a part and saves the finished video
+npm run check -- clip.mp4 --lang ar --out result.mp4           # the same in Arabic
 ```
 
 It uses a hidden Chrome or Edge and needs Node.js 22 or newer. Set `CHROME` to the browser's path if it is not found. It prints `OK` lines and ends with code 0, or prints `FAILED` with the reason and ends with code 1. Run it after every change. There is no sample clip in the repository: ask the user for one with clear faces.
 
-The third command is also the way to make a finished video without touching the page.
+The third and fourth commands are also the way to make a finished video without touching the page.
 
 ## Where things are
 
@@ -31,6 +32,7 @@ The third command is also the way to make a finished video without touching the 
 | --- | --- |
 | `index.html`, `css/style.css` | The page and its look |
 | `js/app.js` | Everything the page does: choices, tracking people, estimating the gaze, drawing, playing, exporting |
+| `js/words.js` | Every text in Arabic, and how people are named: Person A in English, شخص 1 in Arabic |
 | `js/faces.js` | Loads the face models. `Chip` is the fast path, `Readers` and `Judge` are the fallback |
 | `js/chip.js` | Runs the models on the graphics chip. Loaded as text into a worker by `Chip.start` |
 | `js/clip.js` | Reads MP4 and MOV files and decodes their frames |
@@ -49,12 +51,14 @@ All of these are in `js/app.js`, near the top, under `choices`:
 - Line colours: `LINES`. Thickness: `WEIGHTS`. Line style: `STY`.
 - The two boxes at the bottom left: `CARDS`.
 - Iris colours: `EYES`, with the matching `[data-eye=...]` rules in `css/style.css`.
-- What is switched on at first: `opt`. The user's own choices are kept in the browser's `localStorage` and win over it.
+- What is switched on at first, and the language: `opt`. The first language follows the browser. The user's own choices are kept in the browser's `localStorage` and win over it.
 
 Further down: `draw` and `boxes` draw the overlay, `makePlan` decides what the person is looking at, and `render` makes the finished video, including its bitrate.
 
 ## Things to keep
 
+- The page and the video are in two languages. Write a new text in English and pass it through `tr()`, or `tell()` if it stays on the page. Fixed texts in `index.html` get a `data-t` attribute. Then add the Arabic to `js/words.js`. A text without Arabic is named in the browser console.
+- Digits stay 0 to 9 in both languages.
 - `FaceReader`, `FaceJudge` and `FaceChip` are sent to workers as text. They cannot use anything defined outside themselves.
 - Close every `VideoFrame`. A frame that is not closed stops the decoder.
 - The video stays on the user's computer. Do not add anything that uploads it, and keep the `connect-src` rule at the top of `index.html`: without it the MediaPipe library sends usage statistics to Google.

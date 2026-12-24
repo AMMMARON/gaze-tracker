@@ -45,6 +45,10 @@ On its first start the graphics driver has to translate about eighty small progr
 
 Reading starts as soon as a file is open (`headStart`), before the length is chosen. `shorten` drops what was read past the chosen end.
 
+## Two languages: `js/words.js`
+
+The English text in the code is the key, and `tr()` gives it in the chosen language. `speak`, near the end of `js/app.js`, changes the whole page at once: every text, the direction of the page, and the picture. The people and directions are kept as numbers and codes, so nothing has to be read again. In Arabic the measurements box is laid out from the right. The dial in it and the timeline are not mirrored, because left in the picture stays left.
+
 ## Memory
 
 `read` limits the frames held at once to about half a gigabyte, whatever the size of the picture. Every frame is closed as soon as it has been read and shown.

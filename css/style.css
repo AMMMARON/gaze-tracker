@@ -12,6 +12,7 @@
   --lx: 0px;
   --ly: 0px;
   --R: 300px;
+  --font: "Instrument Sans", "IBM Plex Sans Arabic", Arial, sans-serif;
 }
 [data-eye="steel"] {
   --in: #cfdcdd;
@@ -39,10 +40,7 @@ body {
   margin: 0;
   min-height: 100dvh;
   color: var(--text);
-  font:
-    400 16px/1.5 "Instrument Sans",
-    Arial,
-    sans-serif;
+  font: 400 16px/1.5 var(--font);
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
@@ -62,10 +60,7 @@ p {
 button,
 select,
 .btn {
-  font:
-    600 16px/1.2 "Instrument Sans",
-    Arial,
-    sans-serif;
+  font: 600 16px/1.2 var(--font);
   color: var(--text);
   background: var(--raise);
   border: 1px solid transparent;
@@ -637,6 +632,26 @@ h1 {
   background: #2a302d;
   color: var(--text);
 }
+.lang {
+  direction: ltr;
+}
+#hero .lang {
+  background: #ffffff12;
+  border-radius: 999px;
+  margin-bottom: calc(var(--R) * 0.075);
+}
+#hero .lang button {
+  min-height: 40px;
+  min-width: 82px;
+  padding: 5px 16px;
+  border-radius: 999px;
+}
+#hero .lang button:hover {
+  color: var(--text);
+}
+#hero .lang [aria-pressed="true"] {
+  background: #ffffff24;
+}
 .sw + .seg,
 .seg + .seg {
   margin-top: 8px;
@@ -933,10 +948,7 @@ h1 {
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--text);
-  font:
-    600 16px "Instrument Sans",
-    Arial,
-    sans-serif;
+  font: 600 16px var(--font);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -1143,6 +1155,42 @@ h1 {
     max-height: 46dvh;
     border-radius: 14px 14px 0 0;
     translate: 0 24px;
+  }
+}
+/* until the language is known nothing is shown in the wrong one */
+html:not([data-ready]) :is(header, #hero) {
+  opacity: 0;
+}
+/* Arabic: letters stay joined, and lines need more room. Time still runs from left to right, as in every player */
+[dir="rtl"] :is(h1, h2, #trimbox h2, #up h2, #pc) {
+  letter-spacing: 0;
+}
+[dir="rtl"] h1 {
+  font-size: calc(var(--R) * 0.27);
+  line-height: 1.22;
+}
+[dir="rtl"] :is(#up h2, #trimbox h2) {
+  line-height: 1.3;
+}
+[dir="rtl"] :is(#player, #film, #line, #key) {
+  direction: ltr;
+}
+[dir="rtl"] #key span {
+  direction: rtl;
+}
+[dir="rtl"] .tog button::after {
+  scale: -1 1;
+}
+[dir="rtl"] #export.busy:disabled {
+  background: linear-gradient(-90deg, var(--in) var(--k, 0%), #c9cdc8 0);
+}
+@media (min-width: 761px) {
+  [dir="rtl"] .wide #side {
+    right: auto;
+    left: 16px;
+  }
+  [dir="rtl"] .wide:not(.tuned) #side {
+    translate: -24px 0;
   }
 }
 ::view-transition-group(stage) {
