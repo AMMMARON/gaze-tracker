@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-eye="hazel">
+  <head>
+    <meta charset="utf-8" />
+    <!-- the page may only talk to its own address: the video cannot leave the computer, and no library can report to anyone -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:" />
+    <title>Gaze tracker</title>
+    <meta
+      name="description"
+      content="Upload an interview clip and see where everyone is looking. Runs in the browser; the video never leaves the computer."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='13' fill='%230b0d0c'/%3E%3Ccircle cx='13' cy='13' r='9.5' fill='none' stroke='%23eff1ed' stroke-width='1.8'/%3E%3Ccircle cx='13' cy='13' r='4.4' fill='%23e2a763'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap"
+    />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body data-view="hero">
+    <canvas id="field" aria-hidden="true"></canvas>
+    <header>
+      <div id="mark">
+        <svg viewBox="0 0 26 26" aria-hidden="true">
+          <circle cx="13" cy="13" r="11.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <circle cx="13" cy="13" r="4.6" fill="var(--in)" /></svg
+        ><span>Gaze tracker</span>
+      </div>
+      <div id="tools">
+        <div class="irises" id="irises" role="group" aria-label="Eye colour"></div>
+        <button id="stop">Cancel</button
+        ><button id="restart">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.6 10a8 8 0 1 1-.4 4.5" /></svg><span>Start over</span>
+        </button>
+      </div>
+    </header>
+
+    <section id="hero" class="pupil">
+      <h1>What are you looking at?</h1>
+      <p>Upload an interview and see where every glance lands.</p>
+      <button id="start" class="go">Start</button>
+    </section>
+
+    <section id="up" class="pupil" inert>
+      <h2>Upload the video</h2>
+      <p id="upmsg">An interview, or any clip with clear faces. It stays on your device.</p>
+      <input id="file" type="file" accept="video/*" /><label class="go btn" for="file">Choose a file</label>
+      <small>Or drop it anywhere. MP4 and MOV files read fastest.</small>
+    </section>
+
+    <section id="trim" aria-label="How much of the video">
+      <div id="trimbox">
+        <div class="top">
+          <h2>How much should it read?</h2>
+          <p id="whole"></p>
+        </div>
+        <button id="pvb" aria-label="Play this part">
+          <canvas id="pv" width="16" height="9"></canvas
+          ><span
+            ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.6v12.8L14 8z" /></svg
+          ></span>
+        </button>
+        <div id="film">
+          <div id="reel" aria-hidden="true"></div>
+          <i class="off a"></i><i class="off b"></i><i class="win"></i><i id="head"></i
+          ><button class="grip a" id="ga" role="slider" aria-label="Start of the part"></button
+          ><button class="grip b" id="gb" role="slider" aria-label="End of the part"></button>
+        </div>
+        <div id="opts" role="radiogroup" aria-label="How much of the video">
+          <button role="radio" data-m="full"><b>Full video</b><span></span></button
+          ><button role="radio" data-m="first"><b>First 30 seconds</b><span>0:00 to 0:30</span></button
+          ><button role="radio" data-m="part"><b>Choose a part</b><span></span></button>
+        </div>
+        <div id="cutrow">
+          <label>From <input id="ta" autocomplete="off" aria-label="From, minutes and seconds" /></label
+          ><label>To <input id="tb" autocomplete="off" aria-label="To, minutes and seconds" /></label>
+          <p id="howlong" role="status"></p>
+          <div><button id="again">Another video</button><button id="goread" class="go">Start reading</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="work">
+      <div id="box">
+        <div id="stage"><canvas id="cv" width="16" height="9"></canvas></div>
+        <div id="read" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Reading the video">
+          <canvas id="trace" aria-hidden="true"></canvas><span id="pc">0%</span><span id="st"></span><span id="live"></span>
+        </div>
+        <div id="player">
+          <button id="play" aria-label="Play"></button
+          ><button id="replay" aria-label="Play from the start" title="Play from the start">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.6 10a8 8 0 1 1-.4 4.5" /></svg>
+          </button>
+          <div
+            id="line"
+            role="slider"
+            tabindex="0"
+            aria-label="Video position"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <canvas></canvas><i></i><b id="tip" aria-hidden="true"></b>
+          </div>
+          <span id="time">0:00</span
+          ><button id="tune" aria-pressed="false" aria-label="Style" title="Style">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+              <circle cx="16" cy="7" r="2.6" />
+              <circle cx="8" cy="17" r="2.6" /></svg
+            ><span>Style</span></button
+          ><button id="full" aria-label="Full screen" title="Full screen (F)">
+            <svg class="out" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg
+            ><svg class="in" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg
+            ><span>Full screen</span>
+          </button>
+        </div>
+        <div id="key">
+          <span style="--c: var(--in)">Looking at a person</span><span style="--c: var(--out)">At the camera</span
+          ><span style="--c: #39413d">Elsewhere</span>
+        </div>
+        <div id="acts">
+          <button id="export" class="go">Make the video</button><button id="other">New video</button>
+          <p id="msg" role="status"></p>
+        </div>
+      </div>
+      <div id="side">
+        <div id="whobox">
+          <h2>Follow</h2>
+          <div class="who" id="who"></div>
+        </div>
+        <div>
+          <h2>Line</h2>
+          <div class="sw" id="lines"></div>
+          <div class="seg" id="styles"></div>
+          <div class="seg" id="weights"></div>
+        </div>
+        <div>
+          <h2>Boxes</h2>
+          <div class="seg" id="cards"></div>
+        </div>
+        <div>
+          <h2>Show</h2>
+          <div class="tog" id="shows"></div>
+        </div>
+        <div>
+          <h2>Clip</h2>
+          <div class="pair"><span id="cuttext"></span><button id="recut">Change</button></div>
+        </div>
+        <footer>Direction is estimated from the irises and the turn of the head. The percentages are likelihoods.</footer>
+      </div>
+    </section>
+
+    <script src="js/faces.js"></script>
+    <script src="js/clip.js"></script>
+    <script src="js/field.js"></script>
+    <script src="vendor/mp4_muxer.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
