@@ -4,7 +4,9 @@
 
 ![The opening screen: a large iris made of fine moving fibres, with the question "What are you looking at?" and a choice of English or Arabic](docs/cover.jpg)
 
-Upload an interview clip and see where everyone is looking. The page finds each face, follows it across camera cuts, estimates the direction of the eyes, and draws a line from the eyes to what the person is looking at. Then it saves the result as a video.
+Upload an interview clip and see who is looking at whom. The page finds each face, follows it across camera cuts, estimates the direction of the eyes, and draws a line from each person to whoever they look at in the same picture. Then it saves the result as a video.
+
+There is a line only when someone really looks at another person who is in the picture. Looking at the camera, straight ahead or out of the picture gives no line, and a shot of one person is left untouched. Faces in photos, on screens and in inserted footage do not count as people.
 
 The page and the finished video are in English or Arabic. You choose on the first screen.
 
@@ -38,7 +40,7 @@ An ordinary chat window cannot start programs on your computer. There, ask it to
 
 1. Choose **English** or **العربية**, press **Start** and choose a video. MP4 and MOV files read fastest.
 2. Choose how much to read: the full video, the first 30 seconds, or a part.
-3. Pick the person to follow. Change the line, the boxes, the colours and the language while it plays. Nothing has to be read again.
+3. Everyone who looks at someone gets a line in a colour of their own, and the box lists who looks at whom. Click a face to follow only that person. Change the line, the box, the colours and the language while it plays. Nothing has to be read again.
 4. Press **Full screen** (or F) to see it large. The style choices stay within reach there.
 5. Press **Make the video**. The finished file goes to your downloads.
 
@@ -48,7 +50,7 @@ Measured on one laptop (Intel Core Ultra 7, built-in graphics, Windows, Chrome) 
 
 | Reading runs on | Time |
 | --- | --- |
-| Graphics chip, through WebGPU | 7 to 12 seconds |
+| Graphics chip, through WebGPU | 9 to 12 seconds |
 | Processor, when WebGPU is not available | about a minute |
 
 Reading starts as soon as the file is open, while you are still choosing how much to read.
@@ -81,6 +83,9 @@ The first command opens the page in a hidden browser and starts the face tracker
 
 - The direction is an estimate from the irises and the turn of the head. The percentages are likelihoods, not measurements.
 - For small or blurred faces the irises cannot be read, so only the turn of the head is used.
+- When two people sit in the same direction, the program also weighs who seems to be speaking. That is less certain when only a few seconds of a clip are read.
+- The saved video has the size of the clip, up to 1920 pixels wide. Upload an HD clip to get an HD video.
+- Start from the original clip. In a video that was saved here the lines are part of the picture.
 - It was tested in Chrome on Windows. Other browsers and systems have not been tested.
 - The font comes from Google Fonts. Without a connection the page uses Arial, and everything else works offline.
 

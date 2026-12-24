@@ -47,7 +47,7 @@
   };
   const STY = { thin: "Solid", dots: "Dotted", point: "Dot only" },
     WEIGHTS = { fine: ["Fine", 0.7], medium: ["Medium", 1], bold: ["Bold", 1.45] },
-    SHOW = { eyes: "Eyes box", nums: "Measurements box", trail: "Gaze trail", face: "Face marks" };
+    SHOW = { eyes: "Eyes box", nums: "Measurements box", face: "Face marks" };
   const opt = {
     lang: /^ar\b/i.test(navigator.language) ? "ar" : "en",
     eye: "hazel",
@@ -57,7 +57,6 @@
     weight: "medium",
     eyes: true,
     nums: true,
-    trail: true,
     face: true,
   };
   try {
@@ -388,8 +387,10 @@
     tracks = [],
     shots = [],
     FT = [],
+    DT = [],
     PT = [],
     people = [],
+    faces = 0,
     sel = -1,
     plan = [],
     begin = 0,
@@ -470,37 +471,11 @@
       yield [t, await createImageBitmap(video)];
     }
   }
-  /* a cut: the picture changes at once, far more than from the frames before it */
-  const scout = {
-    prev: null,
-    calm: 2,
-    n: 9,
-    cut(f, d) {
-      if (!d) {
-        tx.drawImage(f, 0, 0, 32, 18);
-        d = tx.getImageData(0, 0, 32, 18).data;
-      }
-      const p = this.prev;
-      this.prev = d;
-      if (!p) return true;
-      let c = 0,
-        cell = 0,
-        big = 0;
-      for (let i = 0; i < d.length; i++) {
-        const z = Math.abs(d[i] - p[i]);
-        c += z;
-        cell += z;
-        if (i % 4 === 3) {
-          if (cell > 90) big++;
-          cell = 0;
-        }
-      }
-      const df = c / 1728,
-        yes = ++this.n > 3 && ((big > 50 && df > 9 && df > 3.5 * this.calm) || (big > 200 && df > 2.5 * this.calm));
-      if (yes) this.n = 0;
-      else this.calm = this.calm * 0.9 + Math.max(0.5, df) * 0.1;
-      return yes;
-    },
+  /* the small picture of a frame, for finding cuts */
+  const dots = (f, d) => {
+    if (d) return d;
+    tx.drawImage(f, 0, 0, 32, 18);
+    return tx.getImageData(0, 0, 32, 18).data;
   };
 
   /* one person inside one shot */
@@ -574,11 +549,29 @@
       k = b === undefined || i - a < b - i ? a : b;
     return k === undefined ? 0 : angle(head(t.at.get(k)), head(f));
   }
-  /* people far away, as in a wide view of a studio. Not needed while someone fills the picture */
-  async function distant(x, s) {
-    const m = Math.min(W, H);
-    if (x.id !== job || shots[s].live.some((t) => (t.at.get(t.keys.at(-1))?.s || 0) > 0.3 * m)) return;
-    const L = await Judge.ask(() => (x.gone ? null : { f: x.f, find: [W, H, m * 0.3], g: G }), true),
+  /* people far away, as in a wide view of a studio. Not needed while someone fills the picture. part: how large the pieces are in
+     which the picture is searched; 0 searches only along the heads of those already found, where the others sit too */
+  async function distant(x, s, part = 0.3) {
+    const m = Math.min(W, H),
+      live = shots[s].live;
+    /* the fine search is for wide views, where nobody is near enough to be read closely */
+    const fine = part && part < 0.3,
+      large = Math.max(0, ...live.map((t) => (fine && isFar(t) ? 0 : t.at.get(t.keys.at(-1))?.s || 0)));
+    if (x.id !== job || large > (fine ? 0.11 : 0.3) * m) return;
+    let area = [W, H, m * part];
+    if (!part) {
+      const q = live.map((t) => guess(t, x.i)).filter((o) => o && o.s < 0.2 * m);
+      if (!q.length) return;
+      const z = med(q.map((o) => o.s));
+      area = [
+        W,
+        H,
+        clamp(4.8 * z, 0.12 * m, 0.3 * m),
+        Math.min(...q.map((o) => o.y)) - 1.6 * z,
+        Math.max(...q.map((o) => o.y)) + 1.6 * z,
+      ];
+    }
+    const L = await Judge.ask(() => (x.gone ? null : { f: x.f, find: area, g: G }), true),
       fresh = (L || []).filter(
         (q) =>
           !shots[s].live.some((t) => {
@@ -678,7 +671,7 @@
     );
   /* a hand can pass for a face in one moment, not in many: the whole track is judged by all its checks together */
   const SPOTS = [33, 133, 362, 263, 468, 473].flatMap((n) => [2 * AT[n], 2 * AT[n] + 1]),
-    trust = (t) => (t.sure.length ? t.sure.reduce((a, b) => a + b, 0) / t.sure.length : 1),
+    trust = (t) => (t.sure.length ? t.sure.reduce((a, b) => a + b, 0) / t.sure.length : (t.soft ?? 1)),
     real = (t) => trust(t) > 0.68;
   async function judge(t, b, S) {
     const has = b.filter((x) => t.at.has(x.i)),
@@ -698,6 +691,12 @@
     if (got.some((v) => v !== null && v < 1.2) && has.length > 2)
       got.push(await look(has[has.length >> (got.length > 1 ? 1 : 2)]));
     got = got.filter((v) => v !== null);
+    /* the first moments after a cut are often blurred: a poor verdict there is only kept until there is a better one */
+    if (b[0].t - S.t0 < 0.6) {
+      const good = got.filter((v) => v > 0.68);
+      if (got.length && !good.length) t.soft = Math.max(...got);
+      got = good;
+    }
     /* a real face went away and something else was followed instead: those readings go */
     if (old > 1 && got.length > 1 && real(t) && Math.max(...got) < 0.4) {
       t.end = b[0].i;
@@ -758,6 +757,25 @@
       L(eye),
     ];
   }
+  /* the frame in grey, 512 dots along its longer side */
+  let gray = null;
+  async function grey(x) {
+    const k = 512 / Math.max(W, H),
+      w = Math.round(W * k),
+      h = Math.round(H * k);
+    let d;
+    if (x.gone) return null;
+    if (Chip.on) d = await Chip.ask({ f: x.f, grey: [w, h] });
+    else {
+      gray ??= mkc(w, h, { willReadFrequently: true });
+      if (gray[0].width !== w || gray[0].height !== h) [gray[0].width, gray[0].height] = [w, h];
+      gray[1].drawImage(x.f, 0, 0, w, h);
+      const p = gray[1].getImageData(0, 0, w, h).data;
+      d = new Uint8Array(w * h);
+      for (let i = 0; i < d.length; i++) d[i] = 0.3 * p[4 * i] + 0.59 * p[4 * i + 1] + 0.11 * p[4 * i + 2];
+    }
+    return d && { i: x.i, Y: d, w, h, k };
+  }
   const angle = (a, b) => Math.acos(clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1)) * D;
   let turn = 0;
   /* reads one group of frames. ready: everyone is found and read about ten times a second; all: the quick moments are filled in too */
@@ -787,7 +805,9 @@
             await sweep(b[n - 1], tiles.concat(small), s);
             if (!S.live.length && n > 9) await sweep(mid, tiles.concat(small), s);
           }
-          await distant(b[0], s);
+          /* the first moments after a cut are often blurred, so the search goes on in the middle and at the end */
+          await Promise.all([distant(b[0], s), n > 3 ? distant(mid, s, 0.2) : 0]);
+          if (n > 3) await distant(b[n - 1], s, 0);
           await follow(left(), 2);
         } else {
           const list = [tiles[turn % tiles.length], small[turn % small.length], small[(turn * 7 + 3) % small.length]];
@@ -800,7 +820,9 @@
             known,
             before,
             sweep(S.live.length ? mid : b[n - 1], S.live.length ? list : tiles.concat(small), s),
-            (S.seen = (S.seen || 0) + 1) < 3 || S.seen % 4 === 0 ? distant(mid, s) : 0,
+            (S.seen = (S.seen || 0) + 1) < 3 || S.seen % 4 === 0
+              ? distant(mid, s, S.seen < 3 ? 0.2 : 0.3)
+              : S.live.length > 1 && distant(mid, s, 0),
           ]);
           /* people the group before found while this one was already under way */
           await follow(
@@ -834,6 +856,16 @@
             )
               for (const x of b) if (x.i > key[j - 1].i && x.i < key[j].i && !t.at.has(x.i)) more.push([t, x]);
           }
+      /* two faces: is one of them only in a picture inside the picture? */
+      const flat =
+        who.filter((t) => t.keys.length > 2).length > 1 && who.some((t) => (t.flat || 0) < 3) && (S.grey?.length || 0) < 12
+          ? [b[0], mid, b[n - 1]].map(async (x) => {
+              const o = await grey(x);
+              if (!o) return;
+              (S.grey ??= []).push(o);
+              for (const t of who) t.flat = (t.flat || 0) + 1;
+            })
+          : [];
       const worn = who.map(async (t) => {
         const x = [mid, b[n - 1], b[0]].find((x) => !x.gone && t.at.has(x.i)) || b.find((x) => !x.gone && t.at.has(x.i));
         if (!x) return;
@@ -868,7 +900,7 @@
           await Promise.all(who.map((t) => judge(t, b, S)));
         })();
       S.jury = verdict.catch(() => {});
-      await Promise.all([follow(more, 2), ...shots3, ...worn, verdict]);
+      await Promise.all([follow(more, 2), ...shots3, ...worn, ...flat, verdict]);
     });
     ready.then(go, go);
     S.done = ready;
@@ -902,15 +934,45 @@
     let last = -9;
     return A.filter((a) => a.blink < 0.6 && a.T - last > 0.08 && ((last = a.T), true));
   };
+  /* One picture can melt into the next so softly that no cut was noticed. Then everyone who was there goes while others come, all
+     within half a second, and that is where a new shot begins */
+  function melt() {
+    for (let n = 0; n < shots.length; n++) {
+      const S = shots[n],
+        L = tracks.filter((t) => t.shot === n).sort((a, b) => a.T[0] - b.T[0]),
+        k = L.findIndex(
+          (t, i) =>
+            i && t.T[0] - L[i - 1].T[0] > 0.3 && Math.abs(Math.max(...L.slice(0, i).map((o) => o.T.at(-1))) - t.T[0]) < 0.45,
+        );
+      if (k < 0) continue;
+      const first = L[k].keys[0],
+        t0 = (Math.max(...L.slice(0, k).map((o) => o.T.at(-1))) + L[k].T[0]) / 2;
+      for (const t of tracks) if (t.shot > n || L.indexOf(t) >= k) t.shot++;
+      shots.splice(n + 1, 0, { i: first, t0, t1: S.t1, live: [], grey: S.grey?.filter((q) => q.i >= first) });
+      S.t1 = t0;
+      S.grey = S.grey?.filter((q) => q.i < first);
+    }
+  }
   function finish() {
     shots.forEach((s, i) => (s.t1 = shots[i + 1]?.t0 ?? endAt + 1));
     tracks = tracks.filter((t) => t.keys.length && real(t));
     for (const t of tracks) {
-      const s = shots[t.shot];
       t.a = t.keys.map((i) => t.at.get(i));
       t.T = t.a.map((a) => a.T);
-      const n = t.T.length;
-      t.lo = t.T[0] - s.t0 < 0.5 ? s.t0 : t.T[0];
+    }
+    melt();
+    for (const t of tracks) {
+      const s = shots[t.shot],
+        n = t.T.length;
+      /* someone found a moment after the cut was there from the start, as long as the picture stood still */
+      const calm = tracks.some(
+        (o) =>
+          o !== t &&
+          o.shot === t.shot &&
+          o.keys[0] < t.keys[0] &&
+          ((p, q) => hyp(p.x - q.x, p.y - q.y) < 0.6 * q.s)(guess(o, o.keys[0]), guess(o, t.keys[0])),
+      );
+      t.lo = t.T[0] - s.t0 < (calm ? 1.3 : 0.5) ? s.t0 : t.T[0];
       t.hi = s.t1 - t.T[n - 1] < 0.5 ? s.t1 : t.T[n - 1] + 0.05;
       t.span = t.hi - t.lo;
     }
@@ -1008,19 +1070,125 @@
         a.on = talk[i][0] > 0.3;
       });
     }
+    rooms();
     who();
     for (const p of people) {
       p.time = p.tr.reduce((s, t) => s + t.span, 0);
       p.talk = p.tr.reduce((s, t) => s + t.talk * t.span, 0) / p.time;
       p.pic = p.tr.filter((t) => t.pic).sort((a, b) => b.best - a.best)[0]?.pic;
     }
-    /* the two people seen most are A and B, left to right */
-    people.sort((a, b) => b.time - a.time);
-    const top = people.splice(0, 2).sort((a, b) => a.tr[0].a[0].x - b.tr[0].a[0].x);
-    people.unshift(...top);
+    faces = people.length;
+    cast();
+  }
+  /* which faces are only in a picture inside the picture: a film or a photo that is shown next to the speaker */
+  function rooms() {
+    for (const t of tracks) t.room = 0;
+    const area = (r) => (r[2] - r[0]) * (r[3] - r[1]),
+      same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 9),
+      all = [];
+    shots.forEach((S, n) => {
+      const L = tracks.filter((t) => t.shot === n);
+      S.found = [];
+      if (L.length < 2 || !S.grey?.length) return;
+      for (const q of S.grey)
+        for (const t of L) {
+          const o = guess(t, q.i);
+          if (!o || q.i < t.keys[0] || q.i > t.keys.at(-1)) continue;
+          const r = Logic.inset(
+            q.Y,
+            q.w,
+            q.h,
+            [o.x - o.s * 0.48, o.y - o.s * 0.55, o.x + o.s * 0.48, o.y + o.s * 0.5].map((v) => v * q.k),
+          );
+          if (!r || area(r) > 0.85 * q.w * q.h) continue;
+          const f = S.found.find((f) => same(f.r, r));
+          if (f) f.n.add(q.i);
+          else S.found.push({ r: r.slice(0, 4), n: new Set([q.i]) });
+        }
+      S.found = S.found.filter((f) => f.n.size > 1).map((f) => f.r);
+      for (const r of S.found) if (!all.some((o) => same(o, r))) all.push(r);
+    });
+    shots.forEach((S, n) => {
+      if (!S.grey?.length) return;
+      /* the same window in another shot, where the face in it was too small or at its edge */
+      for (const r of all)
+        if (!S.found.some((o) => same(o, r)) && S.grey.filter((q) => Logic.framed(q.Y, q.w, q.h, r)).length * 2 > S.grey.length)
+          S.found.push(r);
+      S.found.sort((a, b) => area(a) - area(b));
+      const k = S.grey[0].k;
+      for (const t of tracks) {
+        if (t.shot !== n) continue;
+        const x = med(t.a.map((a) => a.x)) * k,
+          y = med(t.a.map((a) => a.y)) * k;
+        t.room = 1 + S.found.findIndex((r) => x > r[0] && x < r[2] && y > r[1] && y < r[3]);
+      }
+    });
+    for (const S of shots) S.grey = null;
+  }
+  /* Only people who are in the picture together with someone else count: one person alone has nobody to look at. Someone who is only
+     seen in a picture on the screen, or in a short insert, is not one of them either */
+  function cast() {
+    const groups = new Map(),
+      root = new Map(people.map((p) => [p, p])),
+      top = (p) => (root.get(p) === p ? p : top(root.get(p))),
+      sum = new Map(),
+      add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+    for (const t of tracks) {
+      const k = t.shot + "/" + t.room;
+      groups.has(k) ? groups.get(k).push(t) : groups.set(k, [t]);
+    }
+    const seen = new Map(),
+      spot = new Map(),
+      parts = [];
+    for (const L of groups.values()) {
+      const from = Math.min(...L.map((t) => t.lo)),
+        to = Math.max(...L.map((t) => t.hi));
+      let both = 0,
+        one = null;
+      for (let time = from + 0.02; time < to; time += 0.1) {
+        const o = L.map((t) => at(t, time)).filter(Boolean),
+          P = [...new Set(o.map((q) => q.t.who))];
+        if (P.length < 2) continue;
+        both += 0.1;
+        one = P[0];
+        for (const p of P) if (top(p) !== top(one)) root.set(top(p), top(one));
+        for (const q of o) {
+          add(seen, q.t.who, 0.1);
+          (spot.get(q.t.who) || spot.set(q.t.who, []).get(q.t.who)).push(q.x);
+        }
+      }
+      if (both > 0.35) parts.push([one, both, !L[0].room]);
+    }
+    for (const [p, time, full] of parts) {
+      const k = top(p),
+        c = sum.get(k) || { time: 0, full: false };
+      c.time += time;
+      c.full ||= full;
+      sum.set(k, c);
+    }
+    let C = [...sum];
+    if (C.some(([, c]) => c.full)) C = C.filter(([, c]) => c.full);
+    const most = Math.max(0, ...C.map(([, c]) => c.time)),
+      kept = new Set(C.filter(([, c]) => c.time > 0.2 * most || c.time > 6).map(([k]) => k)),
+      lone = [];
+    /* someone shown alone, for who speaks around a wide view */
+    shots.forEach((_, n) => {
+      const L = tracks.filter((t) => t.shot === n);
+      if (L.length && new Set(L.map((t) => t.who)).size === 1)
+        lone.push([Math.min(...L.map((t) => t.lo)), Math.max(...L.map((t) => t.hi)), L[0].who]);
+    });
+    /* named from left to right, as they sit */
+    const sure = (p) => p.tr.reduce((v, t) => v + trust(t) * t.T.length, 0) / p.tr.reduce((v, t) => v + t.T.length, 0);
+    people = people
+      .filter((p) => kept.has(top(p)) && seen.get(p) > 0.45 && (sure(p) > 0.95 || seen.get(p) > 2.5))
+      .sort((a, b) => med(spot.get(a)) - med(spot.get(b)));
     people.forEach((p, i) => (p.n = i));
-    const main = people.filter((p) => p.time > 0.3 * Math.max(...people.map((q) => q.time)));
-    sel = main.length ? main.reduce((a, b) => (b.talk < a.talk ? b : a)).n : -1;
+    tracks = tracks.filter((t) => people.includes(t.who));
+    Logic.stir({ tracks, times: FT, dots: DT, at, W });
+    Logic.looks({ tracks, times: PT, W, at, lone });
+    for (const t of tracks) t.busy = t.eyes ? t.eyes.to.filter(Boolean).length : 0;
+    for (const p of people) p.busy = tracks.reduce((v, t) => v + (t.who === p ? t.busy : 0), 0);
+    sel = people.length ? EVERY : -1;
   }
   const blinks = (t) => {
     const s = t.a.map((a) => a.blink > 0.5);
@@ -1261,6 +1429,7 @@
       p: l(A.p, B.p),
       shut: z.shut,
       on: z.on,
+      far: z.far,
     };
   }
   const scene = (time) => tracks.map((t) => at(t, time)).filter(Boolean);
@@ -1275,161 +1444,77 @@
     return a;
   };
 
-  function odds(t, others) {
-    const f = 1.15 * Math.max(W, H),
-      Z = (o) => (f * 15) / (o.s * 0.8),
-      k = (0.8 * t.s) / 15,
-      g = t.g,
-      c = [],
-      gl = hyp(g[0], g[1]);
-    for (const o of others) {
-      const v = [(o.x - t.x) / k, -(o.y - t.y) / k, clamp(Z(t) - Z(o), -60, 60)],
-        n = hyp(...v),
-        dx = o.x - t.x,
-        dy = o.y - t.y;
-      const off = Math.acos(clamp((g[0] * dx - g[1] * dy) / (gl * hyp(dx, dy) || 1), -1, 1)) * D,
-        turn = Math.asin(clamp(gl, 0, 1)) * D,
-        a = Math.acos(clamp((v[0] * g[0] + v[1] * g[1] + v[2] * g[2]) / n, -1, 1)) * D;
-      c.push([o.t.who.n, Math.min(a, hyp(off * 0.7, Math.max(0, 40 - turn))), 2]);
-    }
-    for (const [l, v] of [
-      ["CAMERA", [0, 0, 1]],
-      ["LEFT", [-0.68, 0, 0.73]],
-      ["RIGHT", [0.68, 0, 0.73]],
-      ["DOWN", [0, -0.55, 0.835]],
-      ["UP", [0, 0.5, 0.866]],
-    ])
-      c.push([l, Math.acos(clamp(v[0] * g[0] + v[1] * g[1] + v[2] * g[2], -1, 1)) * D, 1]);
-    let s = 0;
-    const o = {};
-    for (const [l, a, w] of c) s += o[l] = Math.exp((-a * a) / 392) * w + 1e-6;
-    for (const l in o) o[l] /= s;
-    return o;
-  }
-
-  /* one target per frame. The whole stretch is solved at once, so a change lands on the frame where the eyes moved, not after it.
-   Changing costs something, so the line stays calm; much less when the eyes clearly moved at that moment */
-  function targets(run) {
-    const L = [...new Set(run.flatMap((q) => Object.keys(q.pr)))],
-      back = [];
-    let c = L.map(() => 0);
-    const w = Math.max(1, Math.round(FPS * 0.04));
-    run.forEach((q, i) => {
-      const best = c.indexOf(Math.min(...c)),
-        from = [],
-        moved = angle(run[Math.max(0, i - w)].f.g, run[Math.min(run.length - 1, i + w)].f.g),
-        cost = 2.2 - 1.3 * clamp((moved - 7) / 12, 0, 1);
-      c = L.map((l, j) => {
-        const jump = c[best] + cost,
-          stay = c[j];
-        from[j] = stay <= jump ? j : best;
-        return Math.min(stay, jump) - (Math.log((q.pr[l] || 0) + 0.02) * 30) / FPS;
-      });
-      back.push(from);
-    });
-    let j = c.indexOf(Math.min(...c));
-    for (let i = run.length - 1; i >= 0; i--) {
-      run[i].top = L[j];
-      j = back[i][j];
-    }
-  }
+  /* What is drawn in each frame, for the person who is followed. Nothing where fewer than two people share the picture, and no line
+     while the followed one looks at nobody in it */
   function makePlan() {
-    let prev = null;
+    levels();
+    if (sel !== EVERY) {
+      plan = glances(sel);
+      return;
+    }
+    const each = people.map((p) => glances(p.n, true));
     plan = PT.map((time, i) => {
-      const sc = scene(time);
-      let f = sc.find((o) => o.t.who.n === sel);
-      if (!f && sc.length) f = sc.find((o) => o.t === prev) || sc.reduce((a, b) => (b.s > a.s ? b : a));
-      prev = f ? f.t : null;
-      return f
-        ? {
-            f,
-            t: f.t,
-            sc,
-            time,
-            pr: odds(
-              f,
-              sc.filter((o) => o !== f),
-            ),
-          }
-        : null;
+      const all = each.map((v) => v[i]).filter(Boolean),
+        q = all.find((q) => q.to) || all[0];
+      return q ? { ...q, all, sc: all.map((q) => q.f) } : null;
     });
-    const near = (i, st, same, fn) => {
+  }
+  /* where one person looks, frame by frame. alone: only the frames that person is in; otherwise somebody else stands in */
+  function glances(who, alone) {
+    const plan = PT.map((time, i) => {
+      const rooms = new Map();
+      for (const o of scene(time)) rooms.has(o.t.room) ? rooms.get(o.t.room).push(o) : rooms.set(o.t.room, [o]);
+      const R = [...rooms.values()].filter((L) => new Set(L.map((o) => o.t.who)).size > 1),
+        mine = (o) => o.t.who.n === who;
+      if (!R.length || (alone && !R.some((L) => L.some(mine)))) return null;
+      const sc = R.find((L) => L.some(mine)) || R.reduce((a, b) => (b.length > a.length ? b : a)),
+        f = sc.find(mine) || sc.reduce((a, b) => (b.t.busy > a.t.busy ? b : a)),
+        E = f.t.eyes,
+        to = (E && sc.find((o) => o.t === E.to[i - E.from])) || null,
+        p = E?.p[i - E.from];
+      return {
+        f,
+        t: f.t,
+        sc,
+        time,
+        to,
+        top: to ? to.t.who.n : null,
+        /* everyone else in the picture, and nobody */
+        sp: [...sc.filter((o) => o !== f).map((o) => [o.t.who.n, p?.get(o.t) || 0]), [null, p ? p.get(null) || 0 : 1]].sort(
+          (a, b) => (a[0] ?? 99) - (b[0] ?? 99),
+        ),
+      };
+    });
+    const near = (i, st, fn) => {
       const q = plan[i];
       for (const d of [-1, 1])
         for (let j = d < 0 ? i : i + 1; ; j += d) {
           const z = plan[j];
-          if (!z || z.t !== q.t || (same && z.top !== q.top)) break;
+          if (!z || z.t !== q.t || z.top !== q.top) break;
           const dt = z.time - q.time;
           if (Math.abs(dt) > st * 3) break;
           fn(z, Math.exp((-dt * dt) / (2 * st * st)));
         }
     };
-    plan.forEach((q, i) => {
-      if (!q) return;
-      const o = {};
-      let w = 0;
-      near(i, 0.06, false, (z, g) => {
-        w += g;
-        for (const l in q.pr) o[l] = (o[l] || 0) + (z.pr[l] || 0) * g;
-      });
-      for (const l in o) o[l] /= w;
-      q.sp = o;
-    });
-    for (let i = 0; i < plan.length; i++)
-      if (plan[i]) {
-        let j = i;
-        while (plan[j + 1] && plan[j + 1].t === plan[i].t) j++;
-        targets(plan.slice(i, j + 1));
-        i = j;
-      }
     let last = null;
     plan.forEach((q, i) => {
       if (!q) {
         last = null;
         return;
       }
-      if (!(q.top in q.pr)) q.top = Object.keys(q.pr).reduce((a, b) => (q.pr[b] > q.pr[a] ? b : a));
       q.hold = last && last.t === q.t && last.top === q.top ? last.hold + q.time - last.time : 0;
       last = q;
-      const f = q.f,
-        P = (k) => [f.p[2 * AT[k]], f.p[2 * AT[k] + 1]],
-        L = P(468),
-        R = P(473),
-        m = [(L[0] + R[0]) / 2, (L[1] + R[1]) / 2],
-        to = /^\d+$/.test(q.top) && q.sc.find((z) => z.t.who.n === +q.top);
-      if (to) q.raw = [to.x, to.y - to.s * 0.12];
-      else {
-        const k = f.s * 4.2,
-          dx = f.g[0] * k,
-          dy = -f.g[1] * k,
-          e = U * 4;
-        let z = 1;
-        if (m[0] + dx < e) z = Math.min(z, (e - m[0]) / dx);
-        if (m[0] + dx > W - e) z = Math.min(z, (W - e - m[0]) / dx);
-        if (m[1] + dy < e) z = Math.min(z, (e - m[1]) / dy);
-        if (m[1] + dy > H - e) z = Math.min(z, (H - e - m[1]) / dy);
-        z = clamp(z, 0, 1);
-        /* stop in front of the two boxes, so the end of the line is never hidden behind them */
-        const X = opt.eyes || opt.nums ? place(q.sc.length + 3) : null,
-          right = X && X.mg + X.w + U * 2.6,
-          top = X && X.top - U * 2.6;
-        if (X && !(m[0] < right && m[1] > top) && m[0] + dx * z < right && m[1] + dy * z > top) {
-          const a = dx < 0 ? (right - m[0]) / dx : 9,
-            b = dy > 0 ? (top - m[1]) / dy : 9;
-          for (const v of [a, b]) if (v > 0 && v < z && m[0] + dx * v <= right + 1 && m[1] + dy * v >= top - 1) z = v;
-        }
-        q.raw = [m[0] + dx * z, m[1] + dy * z];
-      }
+      if (q.to) q.raw = [q.to.x, q.to.y - q.to.s * 0.12];
       const b = plan[i - 1];
-      q.sp0 = b && b.t === q.t ? angle(b.f.g, f.g) / Math.max(0.01, q.time - b.time) : 0;
+      q.sp0 = b && b.t === q.t ? angle(b.f.g, q.f.g) / Math.max(0.01, q.time - b.time) : 0;
     });
     /* calm while the target stays the same, then one short sweep to the next */
     plan.forEach((q, i) => {
-      if (!q) return;
+      if (!q?.to) return;
       let w = 0,
         x = 0,
         y = 0;
-      near(i, 0.1, true, (z, g) => {
+      near(i, 0.1, (z, g) => {
         w += g;
         x += z.raw[0] * g;
         y += z.raw[1] * g;
@@ -1443,40 +1528,82 @@
         x = 0,
         y = 0,
         v = 0,
-        n = 0;
+        n = 0,
+        on = true;
       for (let j = i; j >= 0; j--) {
         const z = plan[j],
           dt = z ? q.time - z.time : 9;
         if (!z || z.t !== q.t || dt > 0.12) break;
+        v += z.sp0;
+        n++;
+        if (!z.to) on = false;
+        if (!on) continue;
         const g = Math.exp(-((dt - 0.02) ** 2) / 0.00157);
         w += g;
         x += z.fix[0] * g;
         y += z.fix[1] * g;
-        v += z.sp0;
-        n++;
       }
-      q.e = [x / w, y / w];
+      q.e = q.to ? [x / w, y / w] : null;
       q.speed = v / n;
     });
-    /* eyes closed for long: the line stays, but quieter */
+    /* the line is gone on the very frame where the look ends, and comes in softly. Eyes closed for long: it stays, but quieter */
     for (let i = 0; i < plan.length; i++) {
       const q = plan[i];
       if (!q) continue;
-      q.ink = 1;
-      if (!q.f.shut) continue;
-      let j = i;
-      while (plan[j + 1] && plan[j + 1].t === q.t && plan[j + 1].f.shut) j++;
-      if (plan[j].time - q.time > 0.45)
-        for (let k = i; k <= j; k++)
-          plan[k].ink = 1 - 0.65 * clamp(Math.min(plan[k].time - q.time, plan[j].time - plan[k].time) / 0.15, 0, 1);
-      else for (let k = i; k <= j; k++) plan[k].ink = 1;
-      i = j;
+      q.ink = q.to ? 1 : 0;
+      if (!q.to) continue;
+      let a = i,
+        z = i;
+      while (plan[a - 1]?.to && plan[a - 1].t === q.t) a--;
+      while (plan[z + 1]?.to && plan[z + 1].t === q.t) z++;
+      for (let k = i; k <= z; k++) {
+        const o = plan[k],
+          end = plan[z + 1]?.t === q.t ? (plan[z + 1].time - o.time) / 0.09 : 1;
+        o.ink = clamp(Math.min((o.time - plan[a].time + 0.04) / 0.16, end), 0, 1);
+      }
+      for (let k = i; k <= z; k++) {
+        if (!plan[k].f.shut) continue;
+        let j = k;
+        while (j < z && plan[j + 1].f.shut) j++;
+        if (plan[j].time - plan[k].time > 0.45)
+          for (let m = k; m <= j; m++)
+            plan[m].ink *= 1 - 0.65 * clamp(Math.min(plan[m].time - plan[k].time, plan[j].time - plan[m].time) / 0.15, 0, 1);
+        k = j;
+      }
+      i = z;
     }
+    return plan;
   }
 
   /* ---------- drawing ---------- */
-  const NAME = { CAMERA: "Camera", LEFT: "Left", RIGHT: "Right", DOWN: "Down", UP: "Up" },
-    lab = (l) => (/^\d+$/.test(l) ? Words.person(+l) : tr(NAME[l]));
+  /* The names of people who sit close together are written at different heights, the same ones through a whole shot */
+  function levels() {
+    const done = [],
+      mid = (t, i) => med(t.a.map((a) => a.box[i])),
+      wide = (t) => {
+        font(lab(t.who.n), 600, U * 2.1);
+        return cx.measureText(lab(t.who.n) + " 100%").width + U * 4.4;
+      };
+    for (const t of tracks.slice().sort((a, b) => mid(a, 0) - mid(b, 0))) {
+      const x = mid(t, 0),
+        top = (l) => mid(t, 1) - U * 4.2 * l;
+      t.level = 0;
+      t.mx = med(t.a.map((a) => a.x));
+      while (
+        t.level < 4 &&
+        done.some(
+          ([o, a, b, y]) =>
+            o.shot === t.shot && o.room === t.room && o.who !== t.who && a <= x && x < b && Math.abs(y - top(t.level)) < U * 4.1,
+        )
+      )
+        t.level++;
+      done.push([t, x, x + wide(t), top(t.level)]);
+    }
+  }
+  /* everyone at once, in place of the number of one person */
+  const EVERY = -2;
+  /* a person by number, or nobody */
+  const lab = (n) => (n === null ? tr("Nobody") : Words.person(n));
   const arabic = (s) => /[\u0600-\u06ff]/.test(s),
     /* Arabic letters are lower than Latin ones of the same size, so they are written a little larger */
     font = (s, w, z) => (cx.font = w + " " + z * (arabic(s) ? 1.14 : 1) + "px " + FONT);
@@ -1492,11 +1619,18 @@
     cx.beginPath();
     cx.roundRect(x, y, w, h, r);
   };
-  function tag(s, x, y, C, strong) {
+  const spot = (x, y, r, col) => {
+    cx.fillStyle = col;
+    cx.beginPath();
+    cx.arc(x, y, r, 0, 7);
+    cx.fill();
+  };
+  function tag(s, x, y, C, strong, dot) {
     const z = U * 2.1;
     const wide = (s) => (font(s, 600, z), cx.measureText(s).width),
       g = strong ? wide(strong) + z * 0.5 : 0,
-      w = wide(s) + g + z * 1.3,
+      b = dot ? z * 0.95 : 0,
+      w = wide(s) + g + b + z * 1.3,
       h = z * 1.75;
     x = clamp(x, U, W - w - U);
     y = clamp(y, U, H - h - U);
@@ -1507,7 +1641,8 @@
     const ar = Words.now === "ar",
       l = x + z * 0.65,
       r = x + w - z * 0.65;
-    text(s, ar ? r : l, y + h * 0.67, z, C[2], ar ? "right" : "left", 600);
+    if (dot) spot(ar ? r - z * 0.3 : l + z * 0.3, y + h / 2, z * 0.3, dot);
+    text(s, ar ? r - b : l + b, y + h * 0.67, z, C[2], ar ? "right" : "left", 600);
     if (strong) text(strong, ar ? l : r, y + h * 0.67, z, C[3], ar ? "left" : "right", 500);
   }
   /* four corner marks instead of a full frame */
@@ -1563,23 +1698,35 @@
     const i = idx(time),
       q = plan[i],
       C = CARDS[opt.card],
-      sc = q ? q.sc : scene(PT[i]),
       me = q && q.f;
-    if (opt.face)
-      for (const o of sc)
-        if (o !== me) {
-          corners(o.box, "rgba(255,255,255,.55)");
-          tag(lab(o.t.who.n), o.box[0], o.box[1] - U * 5, C, o.on ? tr("speaking") : "");
-        }
+    /* one person alone, or nobody: the picture stays as it is */
     if (!me) {
       lastE = null;
       return;
+    }
+    if (q.all) return everyone(q, C);
+    const share = (n) => Math.round(q.sp.find((v) => v[0] === n)[1] * 100) + "%",
+      seen = q.to && q.ink > 0.4 ? q.to : null;
+    if (opt.face) {
+      corners(me.box, opt.line);
+      tag(lab(me.t.who.n), me.box[0], me.box[1] - U * (5 + 4.2 * me.t.level), C);
+      for (const o of q.sc)
+        if (o !== me) {
+          corners(o.box, o === seen ? opt.line : "rgba(255,255,255,.55)");
+          tag(
+            lab(o.t.who.n),
+            o.box[0],
+            o.box[1] - U * (5 + 4.2 * o.t.level),
+            C,
+            o === seen ? share(o.t.who.n) : o.on ? tr("speaking") : "",
+          );
+        }
     }
     const P = (k) => [me.p[2 * AT[k]], me.p[2 * AT[k] + 1]],
       L = P(468),
       Rr = P(473),
       m = [(L[0] + Rr[0]) / 2, (L[1] + Rr[1]) / 2];
-    let e = q.e,
+    let e = q.e || m,
       rise = 0;
     if (fx) {
       const k = Math.min(1, (performance.now() - fx.t) / fx.d),
@@ -1589,28 +1736,9 @@
       if (fx.open) rise = 1 - z;
       if (k >= 1) fx = null;
     }
-    lastE = e;
-    if (opt.face) {
-      corners(me.box, opt.line);
-      tag(lab(me.t.who.n), me.box[0], me.box[1] - U * 5, C);
-    }
+    lastE = q.to ? e : null;
     cx.lineCap = cx.lineJoin = "round";
-    if (opt.trail && !fx) {
-      for (let j = i; j > 0; j--) {
-        const u = plan[j - 1],
-          v = plan[j],
-          old = (q.time - (u ? u.time : -9)) / 1.05;
-        if (!u || !v || u.t !== q.t || old > 1) break;
-        cx.globalAlpha = 0.5 * (1 - old) * q.ink;
-        cx.strokeStyle = opt.line;
-        cx.lineWidth = U * 0.2;
-        cx.beginPath();
-        cx.moveTo(...u.e);
-        cx.lineTo(...v.e);
-        cx.stroke();
-      }
-    }
-    {
+    if (q.ink > 0) {
       cx.globalAlpha = q.ink;
       const dx = e[0] - m[0],
         dy = e[1] - m[1],
@@ -1678,21 +1806,24 @@
       cx.beginPath();
       cx.arc(...e, U * 0.48 * wt ** 0.5, 0, 7);
       cx.fill();
-      const word = lab(q.top),
-        pc = Math.round(q.sp[q.top] * 100) + "%";
-      font(word, 600, U * 2.1);
-      const ww = cx.measureText(word + pc).width + U * 4,
-        Z = (opt.eyes || opt.nums) && place(q.sc.length + 3),
-        left = e[0] < m[0] - r,
-        x = left ? e[0] - r * 1.8 - ww + U : e[0] + r * 1.8,
-        clash = x < U || x + ww > W - U || (Z && x < Z.mg + Z.w && e[1] > Z.top - U * 2);
-      tag(
-        word,
-        clash ? Math.max(e[0] - ww / 2, Z ? Z.mg + Z.w + U : 0) : x,
-        clash ? (e[1] > H * 0.12 ? e[1] - r * 1.8 - U * 3.7 : e[1] + r * 1.8) : e[1] - U * 1.85,
-        C,
-        pc,
-      );
+      /* the name of the one who is looked at, where it is not already above the head */
+      if (!opt.face) {
+        const word = lab(q.top),
+          pc = share(q.top);
+        font(word, 600, U * 2.1);
+        const ww = cx.measureText(word + pc).width + U * 4,
+          Z = (opt.eyes || opt.nums) && place(q.sp.length),
+          left = e[0] < m[0] - r,
+          x = left ? e[0] - r * 1.8 - ww + U : e[0] + r * 1.8,
+          clash = x < U || x + ww > W - U || (Z && x < Z.mg + Z.w && e[1] > Z.top - U * 2);
+        tag(
+          word,
+          clash ? Math.max(e[0] - ww / 2, Z ? Z.mg + Z.w + U : 0) : x,
+          clash ? (e[1] > H * 0.12 ? e[1] - r * 1.8 - U * 3.7 : e[1] + r * 1.8) : e[1] - U * 1.85,
+          C,
+          pc,
+        );
+      }
       cx.globalAlpha = 1;
     }
     if (rise) {
@@ -1701,6 +1832,213 @@
     }
     boxes(me, q, C, P, L, Rr, i);
     if (rise) cx.restore();
+  }
+  /* ---- everyone at once: each has a colour of their own for the marks, the line and the row in the box ---- */
+  const hue = (n) => {
+    const L = [...Object.keys(LINES), "#cbb8ea", "#e2da8c", "#9ad3cd"];
+    return L[(L.indexOf(opt.line) + n) % L.length];
+  };
+  const heads = document.createElement("canvas"),
+    hx = heads.getContext("2d");
+  heads.width = 144;
+  heads.height = 320;
+  function everyone(q, C) {
+    let k = 1,
+      rise = 0;
+    if (fx) {
+      k = Math.min(1, (performance.now() - fx.t) / fx.d);
+      if (fx.open) rise = (1 - k) ** 4;
+      if (k >= 1) fx = null;
+    }
+    lastE = null;
+    /* the heads for the box, taken before anything is drawn over them */
+    if (opt.eyes) {
+      if (heads.height < q.all.length * 80) heads.height = q.all.length * 80;
+      hx.imageSmoothingQuality = "high";
+      q.all.forEach(({ f }, i) => {
+        const h = f.s * 1.7;
+        hx.fillStyle = "#0b0d0c";
+        hx.fillRect(0, i * 80, 144, 80);
+        hx.drawImage(cv, f.x - h * 0.9, f.y - h / 2, h * 1.8, h, 0, i * 80, 144, 80);
+      });
+    }
+    cx.lineCap = cx.lineJoin = "round";
+    for (const v of q.all)
+      if (v.to && v.ink > 0) {
+        cx.globalAlpha = v.ink * k;
+        bow(v, hue(v.t.who.n));
+      }
+    cx.globalAlpha = 1;
+    if (opt.face)
+      for (const { f } of q.all) {
+        const col = hue(f.t.who.n);
+        corners(f.box, col);
+        tag(lab(f.t.who.n), f.box[0], f.box[1] - U * (5 + 4.2 * f.t.level), C, "", col);
+      }
+    if (rise) {
+      cx.save();
+      cx.translate(-U * 60 * rise ** 2, 0);
+    }
+    table(q, C);
+    if (rise) cx.restore();
+  }
+  /* One line of several. A look to the right runs above the heads and a look to the left below them, so two who look at each other
+     get two lines; the more people sit between, the wider the bow, so that lines to the same person lie side by side */
+  function bow(q, col) {
+    const { f, t, e, to } = q,
+      at = (i, j) => (f.p[2 * AT[468] + j] + f.p[2 * AT[473] + j]) / 2,
+      m = [at(0, 0), at(0, 1)],
+      d = hyp(e[0] - m[0], e[1] - m[1]) || 1,
+      ux = (e[0] - m[0]) / d,
+      uy = (e[1] - m[1]) / d,
+      turn = (deg) => {
+        const c = Math.cos(deg / D),
+          s = Math.sin(deg / D);
+        return [ux * c + uy * s, uy * c - ux * s];
+      },
+      n = Math.min(
+        3,
+        new Set(
+          tracks
+            .filter((o) => o.shot === t.shot && o.room === t.room && o.who !== t.who && o.who !== to.t.who)
+            .filter((o) => (o.mx - t.mx) * (o.mx - to.t.mx) < 0)
+            .map((o) => o.who),
+        ).size,
+      ),
+      out = turn(10 + 7 * n),
+      come = turn(-10 - 7 * n),
+      face = turn(180 - 4 - 22 * n),
+      gap = Math.min(d * 0.3, f.s * 0.2),
+      r = Math.min(d * 0.35, to.s * 0.62),
+      A = m.map((v, j) => v + out[j] * gap),
+      B = e.map((v, j) => v + face[j] * r),
+      len = hyp(B[0] - A[0], B[1] - A[1]) || 1,
+      P = [A, A.map((v, j) => v + out[j] * len * 0.36), B.map((v, j) => v - come[j] * len * 0.36), B],
+      N = 32,
+      L = Array.from({ length: N + 1 }, (_, i) => {
+        const a = i / N,
+          b = 1 - a;
+        return [0, 1].map((j) => b ** 3 * P[0][j] + 3 * b * b * a * P[1][j] + 3 * b * a * a * P[2][j] + a ** 3 * P[3][j]);
+      }),
+      wt = WEIGHTS[opt.weight][1],
+      a0 = U * 0.26 * wt,
+      a1 = U * 0.56 * wt,
+      rim = U * 0.25,
+      dark = "rgba(8,10,9,.8)";
+    if (opt.style === "thin") {
+      const side = (p, s) =>
+        L.map((v, i) => {
+          const a = L[Math.max(0, i - 1)],
+            b = L[Math.min(N, i + 1)],
+            l = hyp(b[0] - a[0], b[1] - a[1]) || 1,
+            w = (mix(a0, a1, i / N) / 2 + p) * s;
+          return [v[0] - ((b[1] - a[1]) / l) * w, v[1] + ((b[0] - a[0]) / l) * w];
+        });
+      for (const [p, c] of [
+        [rim, (k) => "rgba(8,10,9," + 0.8 * k + ")"],
+        [0, (k) => col + (k ? "ff" : "00")],
+      ]) {
+        const g = cx.createLinearGradient(...A, ...B);
+        g.addColorStop(0, c(0));
+        g.addColorStop(Math.min(0.3, (U * 7) / len), c(1));
+        g.addColorStop(1, c(1));
+        cx.fillStyle = g;
+        cx.beginPath();
+        for (const v of [...side(p, 1), ...side(p, -1).reverse()]) cx.lineTo(...v);
+        cx.fill();
+      }
+    }
+    if (opt.style === "dots") {
+      const ink = cx.globalAlpha,
+        step = U * 1.95 * wt ** 0.5;
+      for (const [p, c] of [
+        [rim, dark],
+        [0, col],
+      ])
+        for (let i = N, gone = 0, next = step; i > 0; i--) {
+          const [a, b] = [L[i], L[i - 1]],
+            l = hyp(b[0] - a[0], b[1] - a[1]) || 1e-6;
+          for (; next <= gone + l; next += step) {
+            const h = (next - gone) / l,
+              w = 1 - (N - i + h) / N;
+            cx.globalAlpha = ink * Math.min(1, (w * len) / (U * 7));
+            spot(mix(a[0], b[0], h), mix(a[1], b[1], h), mix(a0, a1, w) * 0.86 + p, c);
+          }
+          gone += l;
+        }
+      cx.globalAlpha = ink;
+    }
+    const z = U * 0.82 * wt ** 0.5;
+    spot(...B, z + rim, dark);
+    spot(...B, z, col);
+  }
+  /* who looks at whom, a row for each */
+  function table(q, C) {
+    if (!opt.nums && !opt.eyes) return;
+    const k = W > H ? 0.86 : 1,
+      z = U * 2.35 * k,
+      pad = z * 1.05,
+      ln = z * (opt.eyes ? 2.6 : 1.8),
+      tw = opt.eyes ? z * 3.87 : z * 0.6,
+      th = z * 2.15,
+      ar = Words.now === "ar",
+      nw = Math.max(...[null, ...people.map((p) => p.n)].map((n) => (font(lab(n), 600, z), cx.measureText(lab(n)).width))),
+      c1 = pad + tw + z * 0.6,
+      c2 = c1 + nw + z * 0.55,
+      c3 = c2 + z * 1.35 + z * 0.55,
+      w = opt.nums ? c3 + nw + z * 3 + pad : c1 + nw + pad,
+      h = pad * 1.5 + ln * q.all.length,
+      x = U * 2.6,
+      y0 = H - U * 2.6 - h,
+      /* in Arabic the box is read from the right */
+      X = (v) => (ar ? x + w - v : x + v),
+      [near, end] = ar ? ["right", "left"] : ["left", "right"];
+    cx.fillStyle = C[1];
+    round(x, y0, w, h, U * 0.9);
+    cx.fill();
+    q.all.forEach((v, i) => {
+      const { f, to } = v,
+        on = to && v.ink > 0.4,
+        col = hue(f.t.who.n),
+        y = y0 + pad * 0.75 + ln * (i + 0.5);
+      if (opt.eyes) {
+        const l = ar ? X(pad) - tw : X(pad);
+        cx.save();
+        round(l, y - th / 2, tw, th, z * 0.35);
+        cx.clip();
+        cx.drawImage(heads, 0, i * 80, 144, 80, l, y - th / 2, tw, th);
+        cx.restore();
+        cx.strokeStyle = col;
+        cx.lineWidth = U * 0.2;
+        round(l, y - th / 2, tw, th, z * 0.35);
+        cx.stroke();
+      } else spot(X(pad + z * 0.3), y, z * 0.3, col);
+      const b = y + z * 0.34;
+      text(lab(f.t.who.n), X(c1), b, z, C[2], near, 600);
+      if (!opt.nums) return;
+      cx.globalAlpha = on ? 1 : 0.45;
+      cx.strokeStyle = on ? col : C[3];
+      cx.lineWidth = U * 0.26;
+      cx.beginPath();
+      cx.moveTo(X(c2), y);
+      cx.lineTo(X(c2 + z * 1.35), y);
+      cx.moveTo(X(c2 + z * 0.92), y - z * 0.38);
+      cx.lineTo(X(c2 + z * 1.35), y);
+      cx.lineTo(X(c2 + z * 0.92), y + z * 0.38);
+      cx.stroke();
+      cx.globalAlpha = 1;
+      const n = on ? v.top : null;
+      text(lab(n), X(c3), b, z, on ? C[2] : C[3], near, on ? 600 : 500);
+      text(
+        Math.round((v.sp.find((o) => o[0] === n)?.[1] || 0) * 100) + "%",
+        X(w - pad),
+        b,
+        z,
+        on ? C[2] : C[3],
+        end,
+        on ? 600 : 500,
+      );
+    });
   }
   const place = (rows) => {
     const k = W > H ? 0.86 : 1,
@@ -1716,10 +2054,7 @@
     return { k, mg, w, z, ln, pad, eh, nh, ny, ey, top: opt.eyes ? ey : ny };
   };
   function boxes(me, q, C, P, L, Rr, at) {
-    const keys = Object.keys(q.sp).filter(
-        (l) => l !== ((q.sp.UP > q.sp.DOWN && q.top !== "DOWN") || q.top === "UP" ? "DOWN" : "UP"),
-      ),
-      { k, mg, w, z, ln, pad, eh, nh, ny, ey } = place(keys.length),
+    const { k, mg, w, z, ln, pad, eh, nh, ny, ey } = place(q.sp.length),
       rad = U * 0.9,
       x = mg,
       ink = opt.card === "light" ? C[2] : opt.line;
@@ -1841,12 +2176,12 @@
     cx.moveTo(x + pad, y - z * 1.25);
     cx.lineTo(x2, y - z * 1.25);
     cx.stroke();
-    for (const l of keys) {
+    for (const [l, v] of q.sp) {
       const on = l === q.top,
         bx = x + w * 0.4,
         bw = x2 - bx - z * 2.9,
         bh = z * 0.24,
-        long = Math.max(bh, bw * q.sp[l]),
+        long = Math.max(bh, bw * v),
         b0 = ar ? at0(bx + bw) : bx;
       text(lab(l), at0(x + pad), y, z, on ? C[2] : C[3], near, on ? 600 : 500);
       cx.fillStyle = C[4];
@@ -1857,11 +2192,11 @@
       round(ar ? b0 + bw - long : b0, y - z * 0.46, long, bh, bh / 2);
       cx.fill();
       cx.globalAlpha = 1;
-      text(Math.round(q.sp[l] * 100) + "%", at0(x2), y, z, on ? C[2] : C[3], end, on ? 600 : 500);
+      text(Math.round(v * 100) + "%", at0(x2), y, z, on ? C[2] : C[3], end, on ? 600 : 500);
       y += ln;
     }
   }
-  /* timeline: colour says what was being looked at */
+  /* timeline: coloured while the followed person looks at somebody, dark while two or more are there and nobody is looked at */
   function strip(wipe) {
     const c = $("line").querySelector("canvas"),
       r = c.getBoundingClientRect(),
@@ -1872,7 +2207,7 @@
     c.width = Math.max(1, r.width * d);
     c.height = Math.max(1, r.height * d);
     const X = (t) => clamp((t - begin) / all, 0, 1) * c.width;
-    const tone = (q) => (!q ? null : /^\d+$/.test(q.top) ? EYES[opt.eye][1] : q.top === "CAMERA" ? EYES[opt.eye][2] : "#39413d");
+    const tone = (q) => (!q ? null : q.to ? EYES[opt.eye][1] : "#4b554f");
     for (let i = 0; i < n;) {
       const k = tone(plan[i]);
       let j = i;
@@ -2249,15 +2584,13 @@
     tracks = [];
     shots = [];
     FT = [];
+    DT = [];
     PT = [];
     plan = [];
     people = [];
     turn = 0;
     eta = 0;
     pace = 0.03;
-    scout.prev = null;
-    scout.calm = 2;
-    scout.n = 9;
     return { id, a, z, live: false, past: [], nth: 12, took: 0, going: null };
   }
   async function read(J) {
@@ -2272,7 +2605,9 @@
     /* frames in memory: about half a gigabyte at most. On the chip several groups are under way at once */
     const fit = Math.floor(5e8 / (px * 2.75)),
       size = chip ? Chip.size || clamp(Math.floor(fit / 3.5), 8, 24) : clamp(Math.floor(9e7 / (px * 1.5)), 8, 24),
-      most = chip ? clamp(Math.floor(fit / size) - 1, 1, 5) : 1;
+      most = chip ? clamp(Math.floor(fit / size) - 1, 1, 5) : 1,
+      scout = Logic.scout();
+    scout.start(FPS, Math.max(6, Math.floor(fit / 3)));
     const shown = async (x) => {
       /* these frames are done */
       const who = tracks.filter((t) => t.shot === x.s && t.sure.length && real(t)),
@@ -2357,6 +2692,26 @@
       if (!chip) await S.last;
       return id === job;
     };
+    /* frames that are decided: where a shot begins, and which ones show two shots at once and are left out */
+    const take = async (L) => {
+      for (let j = 0; j < L.length; j++) {
+        const q = L[j];
+        if (id !== job || (b.length && (q.cut || b.length >= size) && !(await done()))) {
+          L.slice(j).forEach(bin);
+          return false;
+        }
+        q.i = FT.length;
+        FT.push(q.t);
+        DT.push(q.d);
+        if (q.mix) {
+          bin(q);
+          continue;
+        }
+        if (q.cut) shots.push({ i: q.i, t0: q.i ? q.at : Math.min(q.t, a), live: [] });
+        b.push(q);
+      }
+      return true;
+    };
     try {
       for await (const [t, f, d] of ahead(pictures(a, chip ? video.duration : J.z, true), chip ? Math.min(32, size) : 1)) {
         if (id !== job || t >= J.z - 0.001) {
@@ -2364,23 +2719,18 @@
           f.close();
           break;
         }
-        const cut = scout.cut(f, d);
-        if (b.length && (cut || b.length >= size) && !(await done())) {
-          Chip.drop(f);
-          f.close();
-          break;
-        }
-        const i = FT.length;
-        if (cut) shots.push({ i, t0: i ? t : Math.min(t, a), live: [] });
-        FT.push(t);
-        b.push({ i, t, f, id });
+        const tiny = dots(f, d);
+        if (!(await take(scout.next({ t, f, id, d: tiny }, tiny)))) break;
       }
+      if (id === job) await take(scout.rest());
       if (id === job && b.length) await done();
       await tail;
       J.took = (performance.now() - t0) / 1000;
     } catch (e) {
       b.forEach(bin);
       throw e;
+    } finally {
+      scout.drop().forEach(bin);
     }
     b.forEach((q) => {
       if (id !== job) bin(q);
@@ -2390,7 +2740,7 @@
   function shorten(z) {
     const n = FT.findIndex((t) => t >= z - 0.001);
     if (n < 1) return;
-    FT.length = n;
+    FT.length = DT.length = n;
     shots = shots.filter((s) => s.i < n);
     tracks = tracks.filter((t) => {
       t.keys = t.keys.filter((i) => i < n);
@@ -2499,11 +2849,11 @@
       fxGo(true);
       setTimeout(() => body.classList.remove("fresh"), 1600);
       say(
-        !people.length
+        !faces
           ? "No clear face in this clip. Choose another part or try another video."
-          : people.length > 1
-            ? "Following the listener. Click another face to switch."
-            : "Ready. Press play.",
+          : people.length
+            ? "Everyone who looks at another person in the picture gets a line. Click a face to follow only that one."
+            : "Nobody shares the picture with someone else here, so there is no line. Choose a part that shows two people together.",
       );
     } catch (e) {
       if (id !== job) return;
@@ -2528,20 +2878,26 @@
       $(i).disabled = b && i !== "other" && i !== "restart";
   }
   function chips(anew) {
-    const list = people.filter((p, i) => i < 2 || p.time > 1.2).slice(0, 8);
+    const list = people.slice(0, 8),
+      face = (label, n, pics) => {
+        const b = btn(label, n === sel, () => pick(n)),
+          c = document.createElement("canvas"),
+          x = c.getContext("2d"),
+          k = pics.length > 1 ? 2 : 1;
+        c.width = c.height = 144;
+        pics
+          .slice(0, 4)
+          .forEach((p, i) => x.drawImage(p, (i % k) * 73, Math.floor(i / k) * 73, k > 1 ? 71 : 144, k > 1 ? 71 : 144));
+        if (pics.length) b.prepend(c);
+        return b;
+      };
     $("whobox").hidden = !people.length;
     fill(
       $("who"),
-      list.map((p) => {
-        const b = btn(lab(p.n), p.n === sel, () => pick(p.n));
-        if (p.pic) {
-          const c = document.createElement("canvas");
-          c.width = c.height = 144;
-          c.getContext("2d").drawImage(p.pic, 0, 0);
-          b.prepend(c);
-        }
-        return b;
-      }),
+      [
+        ...(people.length ? [face(tr("Everyone"), EVERY, people.map((p) => p.pic).filter(Boolean))] : []),
+        ...list.map((p) => face(lab(p.n), p.n, p.pic ? [p.pic] : [])),
+      ],
       anew,
     );
   }
@@ -3269,7 +3625,8 @@
       x = ((e.clientX - r.left) * W) / r.width,
       y = ((e.clientY - r.top) * H) / r.height,
       o =
-        phase === "ready" && scene(video.currentTime).find((t) => Math.abs(t.x - x) < t.s * 0.7 && Math.abs(t.y - y) < t.s * 0.8);
+        phase === "ready" &&
+        plan[idx(video.currentTime)]?.sc.find((t) => Math.abs(t.x - x) < t.s * 0.7 && Math.abs(t.y - y) < t.s * 0.8);
     if (o) {
       pick(o.t.who.n);
       stale();
@@ -3289,7 +3646,7 @@
       k = clamp((e.clientX - r.left) / r.width, 0, 1),
       t = begin + k * (endAt - begin),
       q = plan[idx(t)];
-    $("tip").textContent = fmt(t - begin) + "  " + (q ? lab(q.top) : tr("No face"));
+    $("tip").textContent = fmt(t - begin) + (q && !q.all ? "  " + lab(q.top) : "");
     $("tip").style.left = clamp(k * r.width, 46, r.width - 46) + "px";
     if (e.buttons) drag(e);
   };
@@ -3488,6 +3845,7 @@
     if (people.length) chips(true);
     if (!turned) return;
     stale();
+    if (plan.length) levels();
     redraw();
     aim();
     if (plan.length) strip();
@@ -3530,13 +3888,12 @@
         n: p.n,
         talk: +(p.talk || 0).toFixed(2),
         time: +(p.time || 0).toFixed(1),
+        looks: +(p.busy / (FPS || 1)).toFixed(1),
         shots: p.tr.length,
       })),
       samples: tracks.map((t) => t.keys.length),
       shots: shots.length,
-      plan: plan
-        .filter((_, i) => i % 30 === 0)
-        .map((q) => q && [q.top, Math.round(q.sp[q.top] * 100), ...q.f.g.map((v) => +v.toFixed(2))].join(" ")),
+      plan: plan.filter((_, i) => i % 30 === 0).map((q) => q && [q.t.who.n, q.top, ...q.f.g.map((v) => +v.toFixed(2))].join(" ")),
       blob: blob && blob.size,
     }),
   };

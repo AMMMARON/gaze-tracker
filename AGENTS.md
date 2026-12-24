@@ -1,6 +1,6 @@
 # Instructions for coding assistants
 
-This is a web page that shows where people in a video are looking. It is plain HTML, CSS and JavaScript. There are no packages to install and there is no build step: what is in the repository is what runs.
+This is a web page that shows who is looking at whom in a video. It is plain HTML, CSS and JavaScript. There are no packages to install and there is no build step: what is in the repository is what runs.
 
 ## Start it for the user
 
@@ -31,7 +31,8 @@ The third and fourth commands are also the way to make a finished video without 
 | Path | What it is |
 | --- | --- |
 | `index.html`, `css/style.css` | The page and its look |
-| `js/app.js` | Everything the page does: choices, tracking people, estimating the gaze, drawing, playing, exporting |
+| `js/app.js` | Everything the page does: choices, tracking people, estimating directions, drawing, playing, exporting |
+| `js/logic.js` | Who looks at whom, and what belongs to one picture: cuts, inserted windows, who is speaking. Plain functions that know nothing of the page |
 | `js/words.js` | Every text in Arabic, and how people are named: Person A in English, شخص 1 in Arabic |
 | `js/faces.js` | Loads the face models. `Chip` is the fast path, `Readers` and `Judge` are the fallback |
 | `js/chip.js` | Runs the models on the graphics chip. Loaded as text into a worker by `Chip.start` |
@@ -48,15 +49,19 @@ Read `docs/HOW_IT_WORKS.md` before changing how faces or directions are found.
 
 All of these are in `js/app.js`, near the top, under `choices`:
 
-- Line colours: `LINES`. Thickness: `WEIGHTS`. Line style: `STY`.
-- The two boxes at the bottom left: `CARDS`.
+- Line colours: `LINES`. Thickness: `WEIGHTS`. Line style: `STY`. With everyone shown, `hue` gives each person one of these colours.
+- The boxes at the bottom left: `CARDS`.
 - Iris colours: `EYES`, with the matching `[data-eye=...]` rules in `css/style.css`.
 - What is switched on at first, and the language: `opt`. The first language follows the browser. The user's own choices are kept in the browser's `localStorage` and win over it.
 
-Further down: `draw` and `boxes` draw the overlay, `makePlan` decides what the person is looking at, and `render` makes the finished video, including its bitrate.
+Further down: `draw` paints a frame, with `everyone` for all people at once and `boxes` for one person who is followed. `makePlan` puts together what is drawn in each frame, and `render` makes the finished video, including its bitrate. Who looks at whom is decided in `Logic.looks` in `js/logic.js`.
 
 ## Things to keep
 
+- A line goes only from one person to another who is in the same picture. Never draw one to the camera, to a side or out of the picture.
+- One person alone in the picture: nothing is drawn at all, no name, no line, no box.
+- Faces in photos, on screens and in inserted footage are not people.
+- Everyone in a wide shot is found and gets a line, not only the one who is speaking.
 - The page and the video are in two languages. Write a new text in English and pass it through `tr()`, or `tell()` if it stays on the page. Fixed texts in `index.html` get a `data-t` attribute. Then add the Arabic to `js/words.js`. A text without Arabic is named in the browser console.
 - Digits stay 0 to 9 in both languages.
 - `FaceReader`, `FaceJudge` and `FaceChip` are sent to workers as text. They cannot use anything defined outside themselves.

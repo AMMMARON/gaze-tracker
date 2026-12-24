@@ -426,7 +426,9 @@ function FaceJudge(KEEP) {
         ey = (K[1] + K[3]) / 2,
         ear = (K[9] + K[11]) / 2,
         lim = (v, q) => Math.max(-q, Math.min(q, v));
-      const yaw = lim(15 * a + 21.3 * e + 0.28 * a ** 3 - 1.12 * e ** 3, 75) / 57.3,
+      /* far to the side the six points hardly move any more, and the eyes are turned further than the head: compared with close views */
+      const turn = lim(15 * a + 21.3 * e + 0.28 * a ** 3 - 1.12 * e ** 3, 75),
+        yaw = lim(turn + Math.sign(turn) * 1.2 * Math.max(0, Math.abs(turn) - 25), 86) / 57.3,
         pit = lim((-74.8 * (K[5] - ey)) / B[2] - (55 * (ey - ear)) / B[2] + 9.2, 40) / 57.3,
         Z = [Math.sin(yaw) * Math.cos(pit), Math.sin(pit), Math.cos(yaw) * Math.cos(pit)],
         X = [Math.cos(yaw), 0, -Math.sin(yaw)],
@@ -473,15 +475,17 @@ function FaceJudge(KEEP) {
       };
     },
     /* faces too far away to be seen in the large parts of the picture: [x,y,size,score,times seen] */
-    find(f, [W, H, s], g) {
-      const nx = Math.max(1, Math.ceil((W - s) / (s * 0.5)) + 1),
-        ny = Math.max(1, Math.ceil((H - s) / (s * 0.5)) + 1),
+    find(f, [W, H, s, y0 = 0, y1 = H], g) {
+      const top = Math.max(0, Math.min(H - s, y0)),
+        low = Math.max(top, Math.min(H, y1) - s),
+        nx = Math.max(1, Math.ceil((W - s) / (s * 0.5)) + 1),
+        ny = Math.max(1, Math.ceil((low - top) / (s * 0.5)) + 1),
         all = [],
         out = [];
       for (let j = 0; j < ny; j++)
         for (let i = 0; i < nx; i++) {
           const x = nx > 1 ? ((W - s) * i) / (nx - 1) : (W - s) / 2,
-            y = ny > 1 ? ((H - s) * j) / (ny - 1) : (H - s) / 2;
+            y = ny > 1 ? top + ((low - top) * j) / (ny - 1) : (top + low) / 2;
           show(f, x + s / 2, y + s / 2, s, g, 1, 0, 0);
           for (const d of det.detect(c).detections) {
             const b = d.boundingBox,

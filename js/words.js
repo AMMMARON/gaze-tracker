@@ -5,11 +5,7 @@ const Words = {
   names: { en: "English", ar: "العربية" },
   ar: {
     /* in the video */
-    Camera: "الكاميرا",
-    Left: "يسار",
-    Right: "يمين",
-    Down: "أسفل",
-    Up: "أعلى",
+    Nobody: "لا أحد",
     speaking: "يتحدث",
     Blink: "رمشة",
     Yaw: "أفقي",
@@ -83,14 +79,15 @@ const Words = {
     "Full screen": "ملء الشاشة",
     "Exit full screen": "الخروج من ملء الشاشة",
     Exit: "خروج",
-    "Looking at a person": "ينظر إلى شخص",
-    "At the camera": "إلى الكاميرا",
-    Elsewhere: "إلى جهة أخرى",
-    "No face": "لا يوجد وجه",
+    "Looking at someone in the picture": "ينظر إلى شخص معه في اللقطة",
+    "Looking at nobody there": "لا ينظر إلى أحد منهم",
+    "One person, no line": "شخص واحد، بلا خط",
     "No clear face in this clip. Choose another part or try another video.":
       "لا يوجد وجه واضح في هذا المقطع. اختر جزءًا آخر أو جرّب فيديو آخر.",
-    "Following the listener. Click another face to switch.": "نتابع المستمع. اضغط على وجه آخر للتبديل.",
-    "Ready. Press play.": "جاهز. اضغط تشغيل.",
+    "Everyone who looks at another person in the picture gets a line. Click a face to follow only that one.":
+      "كل من ينظر إلى شخص معه في اللقطة يظهر له خط. اضغط على وجه لمتابعته وحده.",
+    "Nobody shares the picture with someone else here, so there is no line. Choose a part that shows two people together.":
+      "لا توجد هنا لقطة تجمع شخصين، لذلك لا يظهر خط. اختر جزءًا يظهر فيه شخصان معًا.",
     "The analysis failed. Try again.": "تعذّر التحليل. حاول مرة أخرى.",
     "Make the video": "أنشئ الفيديو",
     "New video": "فيديو جديد",
@@ -104,7 +101,8 @@ const Words = {
     "Recording failed. Try again.": "تعذّر التسجيل. حاول مرة أخرى.",
 
     /* the choices beside it */
-    Follow: "الشخص المتابَع",
+    Follow: "المتابَعة",
+    Everyone: "الكل",
     Line: "الخط",
     Boxes: "الصناديق",
     Show: "إظهار",
@@ -129,7 +127,6 @@ const Words = {
     Bold: "عريض",
     "Eyes box": "صندوق العينين",
     "Measurements box": "صندوق القياسات",
-    "Gaze trail": "أثر النظرة",
     "Face marks": "إطار الوجه",
     "Direction is estimated from the irises and the turn of the head. The percentages are likelihoods.":
       "الاتجاه تقدير من القزحيتين ودوران الرأس، والنسب احتمالات.",

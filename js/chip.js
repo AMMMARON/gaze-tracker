@@ -932,7 +932,9 @@ fn px(p:vec2f)->vec3f{if(any(p<vec2f(0.))||any(p>=q.s.xy)){return vec3f(0.);}let
       ey = (K[1] + K[3]) / 2,
       ear = (K[9] + K[11]) / 2,
       lim = (v, q) => Math.max(-q, Math.min(q, v));
-    const yaw = lim(15 * a + 21.3 * e + 0.28 * a ** 3 - 1.12 * e ** 3, 75) / 57.3,
+    /* far to the side the six points hardly move any more, and the eyes are turned further than the head: compared with close views */
+    const turn = lim(15 * a + 21.3 * e + 0.28 * a ** 3 - 1.12 * e ** 3, 75),
+      yaw = lim(turn + Math.sign(turn) * 1.2 * Math.max(0, Math.abs(turn) - 25), 86) / 57.3,
       pit = lim((-74.8 * (K[5] - ey)) / W[2] - (55 * (ey - ear)) / W[2] + 9.2, 40) / 57.3,
       Zz = [Math.sin(yaw) * Math.cos(pit), Math.sin(pit), Math.cos(yaw) * Math.cos(pit)],
       X = [Math.cos(yaw), 0, -Math.sin(yaw)],
@@ -978,16 +980,19 @@ fn px(p:vec2f)->vec3f{if(any(p<vec2f(0.))||any(p>=q.s.xy)){return vec3f(0.);}let
       v: top,
     };
   }
-  async function find(F, [W, H, s], g) {
-    const nx = Math.max(1, Math.ceil((W - s) / (s * 0.5)) + 1),
-      ny = Math.max(1, Math.ceil((H - s) / (s * 0.5)) + 1),
+  /* y0, y1: only this band of the picture */
+  async function find(F, [W, H, s, y0 = 0, y1 = H], g) {
+    const top = Math.max(0, Math.min(H - s, y0)),
+      low = Math.max(top, Math.min(H, y1) - s),
+      nx = Math.max(1, Math.ceil((W - s) / (s * 0.5)) + 1),
+      ny = Math.max(1, Math.ceil((low - top) / (s * 0.5)) + 1),
       jobs = [],
       all = [],
       out = [];
     for (let j = 0; j < ny; j++)
       for (let i = 0; i < nx; i++) {
         const x = nx > 1 ? ((W - s) * i) / (nx - 1) : (W - s) / 2,
-          y = ny > 1 ? ((H - s) * j) / (ny - 1) : (H - s) / 2;
+          y = ny > 1 ? top + ((low - top) * j) / (ny - 1) : (top + low) / 2;
         jobs.push(
           detect(F, view((x + s / 2) * g, (y + s / 2) * g, s * g), 0.1).then((L) => {
             for (const d of L) {
@@ -1042,6 +1047,35 @@ fn px(p:vec2f)->vec3f{if(any(p<vec2f(0.))||any(p>=q.s.xy)){return vec3f(0.);}let
         144,
       ),
     );
+  /* the whole frame in grey, small: the mean of the dots that fall on each other */
+  function grey(F, [w, h]) {
+    const o = new Uint8Array(w * h),
+      R = F.raw,
+      yuv = F.kind < 2,
+      { offset, stride } = F.lay[0],
+      one = yuv ? 1 : 4,
+      lift = yuv && F.d[0] ? 255 / 219 : 1,
+      base = yuv && F.d[0] ? 16 : 0,
+      hop = Math.max(1, Math.floor(F.w / w / 4));
+    for (let j = 0; j < h; j++) {
+      const y0 = Math.floor((j * F.h) / h),
+        y1 = Math.max(y0 + 1, Math.floor(((j + 1) * F.h) / h));
+      for (let i = 0; i < w; i++) {
+        const x0 = Math.floor((i * F.w) / w),
+          x1 = Math.max(x0 + 1, Math.floor(((i + 1) * F.w) / w));
+        let sum = 0,
+          n = 0;
+        for (let y = y0; y < y1; y += hop)
+          for (let x = x0; x < x1; x += hop) {
+            const p = offset + y * stride + one * x;
+            sum += yuv ? R[p] : 0.3 * R[p] + 0.59 * R[p + 1] + 0.11 * R[p + 2];
+            n++;
+          }
+        o[j * w + i] = Math.max(0, Math.min(255, (sum / n - base) * lift));
+      }
+    }
+    return o;
+  }
   const bust = (F, [x, y, z], g) =>
     patch(F, x * g, y * g, z * g, z * g, 64, 64, Math.min(3, Math.max(1, Math.round((z * g) / 64))), 128, WORN);
   return {
@@ -1064,11 +1098,13 @@ fn px(p:vec2f)->vec3f{if(any(p<vec2f(0.))||any(p>=q.s.xy)){return vec3f(0.);}let
           ? find(F, d.find, d.g)
           : d.far
             ? far(F, d.far, d.g)
-            : d.sure
-              ? check(F, d.sure, d.g)
-              : d.pic
-                ? face(F, d.pic, d.g)
-                : bust(F, d.bust, d.g);
+            : d.grey
+              ? grey(F, d.grey)
+              : d.sure
+                ? check(F, d.sure, d.g)
+                : d.pic
+                  ? face(F, d.pic, d.g)
+                  : bust(F, d.bust, d.g);
     },
   };
 }
